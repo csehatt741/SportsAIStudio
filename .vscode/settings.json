@@ -1,0 +1,21 @@
+{
+  "python.testing.pytestArgs": [
+    "."
+  ],
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestArgs": [
+    "-v",
+    "-s",
+    ".",
+    "-p",
+    "*test*.py"
+  ],
+  "git.worktreeIncludeFiles": [
+    ".env",
+    "app/backend/models/**"
+  ],
+  "git.detectWorktrees": true,
+  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+  "antigravity.enableInlineDiff": true,
+}

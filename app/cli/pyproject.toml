@@ -1,0 +1,20 @@
+[project]
+name = "sportsai-cli"
+version = "0.1.0"
+description = "Command line tools for the SportsAI Studio app."
+requires-python = "==3.12.*"
+dependencies = [
+    "sportsai-core",
+    "rich==15.0.0",
+    "tensorrt==10.16.1.11",
+]
+
+[project.scripts]
+sportsai-cli = "sportsai_cli.main:main"
+
+[tool.uv.sources]
+sportsai-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.2,<0.9"]
+build-backend = "uv_build"

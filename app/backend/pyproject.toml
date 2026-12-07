@@ -1,0 +1,38 @@
+[project]
+name = "sportsai-app"
+version = "0.1.0"
+description = "FastAPI inference backend for the SportsAI Studio app."
+requires-python = "==3.12.*"
+dependencies = [
+    "sportsai-core",
+    "av==17.0.0",
+    "cachetools==7.1.1",
+    "fastapi[standard]==0.135.1",
+    "lap==0.5.13",                # ultralytics tracker (auto-installed at runtime otherwise)
+    "numpy==2.5.2",
+    "ollama==0.6.3",
+    "onnxruntime-gpu==1.26.0",
+    "opencv-python==4.13.0.92",
+    "pathvalidate==3.3.1",
+    "pydantic==2.13.4",
+    "pygithub==2.10.0",
+    "python-dotenv==1.2.3",
+    "requests==2.34.2",
+    "rich==15.0.0",
+    "tensorflow==2.20.0",
+    "tensorrt==10.16.1.11",    
+    "torch==2.10.0",
+    "ultralytics==8.4.126",
+    "uvicorn[standard]==0.42.0",
+    "yt-dlp[default]==2026.11.23",
+]
+
+[tool.fastapi]
+entrypoint = "sportsai_app.main:app"
+
+[tool.uv.sources]
+sportsai-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.2,<0.9"]
+build-backend = "uv_build"

@@ -1,0 +1,25 @@
+# uv workspace root (virtual: no code of its own).
+# Members declare their own direct dependencies; one shared uv.lock pins everything.
+[tool.uv.workspace]
+members = [
+    "app/backend",
+    "app/cli",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+]
+
+[tool.uv]
+environments = ["sys_platform == 'win32'"]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true                   # only used by packages pinned to it below
+
+# Sources declared at the workspace root apply to every member.
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }

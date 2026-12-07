@@ -1,0 +1,31 @@
+# Person tracker (see person_tracker.py): BoT-SORT with camera motion compensation, ReID and a fused IoU/appearance cost
+# Docs: https://docs.ultralytics.com/modes/track
+
+tracker_type: botsort # (str) Tracker backend: botsort
+track_high_thresh: 0.25 # (float) First-stage match threshold; raise for cleaner tracks, lower to keep more
+track_low_thresh: 0.1 # (float) Second-stage threshold for low-score matches; balances recovery vs drift
+new_track_thresh: 0.25 # (float) Start a new track if no match ≥ this; higher reduces false tracks
+track_buffer: 30 # (int) Frames to keep lost tracks alive; higher handles occlusion, increases ID switches risk
+match_thresh: 0.8 # (float) Association cost threshold (fused IoU/appearance cost)
+fuse_score: True # (bool) Fuse detection score with motion/IoU for matching; stabilizes weak detections
+
+# Global motion compensation: the broadcast camera pans/zooms constantly, without it Kalman predictions drift
+gmc_method: sparseOptFlow # (str) sparseOptFlow|none
+gmc_downscale: 4 # (int) Frame downscale for GMC; on 1080p the estimate stays within ~1 px of downscale 2
+gmc_max_corners: 200 # (int) Optical flow points; plenty for the global motion of a broadcast camera
+gmc_redetect_interval: 10 # (int) Background points are tracked on; new corners are detected every N frames (or when too few survive)
+
+# ReID
+with_reid: True # (bool) Use appearance features (model path comes from INFERENCE_PERSON_TRACK_REID_MODEL)
+model: auto # (str) Overridden by INFERENCE_PERSON_TRACK_REID_MODEL
+reid_near_factor: 0.6 # (float) ReID every frame for players with another detection within this many box heights (crossing, overlapping)
+reid_refresh_interval: 10 # (int) ReID of other players every N frames (keeps their appearance memory fresh); 1 = always
+# near 0.6 + refresh 10 computes ~1/3 of the embeddings of ReID-everywhere with the same tracking quality on test clips
+proximity_thresh: 0.2 # (float) Min IoU between predicted track box and detection for any match
+appearance_thresh: 0.8 # (float) Not used by PersonTracker (stock BoT-SORT only), see appearance_veto_thresh
+
+# PersonTracker specifics
+appearance_weight: 0.5 # (float) Weight of the appearance cost (ReID + kit colour) in the fused cost: (1 - w) * iou_cost + w * appearance_cost
+appearance_veto_thresh: 0.2 # (float) Min cosine similarity between track and detection ReID features for a match
+color_veto_thresh: 0.5 # (float) Min kit colour similarity (Bhattacharyya); same player: <0.5% of pairs below, nearby opponents: >50%
+occlusion_thresh: 0.3 # (float) A detection overlapping another detection or track this much doesn't update the track's appearance
