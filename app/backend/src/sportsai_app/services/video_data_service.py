@@ -4,8 +4,8 @@ from enum import StrEnum
 from pathlib import Path
 
 from sportsai_app.providers.video_detections_provider import VideoDetectionsProvider
-from sportsai_app.shared_types import FrameInfo
-from sportsai_core.shared_types import SceneCutClass
+from sportsai_app.types import FrameInfo
+from sportsai_core.models.scene_class_model import SceneCutClass
 
 class EventType(StrEnum):
   SCORING = "scoring"

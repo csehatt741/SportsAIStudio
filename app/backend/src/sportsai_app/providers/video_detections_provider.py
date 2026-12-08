@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from typing import TextIO
 
-from sportsai_app.shared_types import Detection, FrameInfo, HeaderInfo
+from sportsai_app.types import Detection, FrameInfo, HeaderInfo
 
 class VideoDetectionsProvider:
   PERSISTED_FRACTION_DIGITS = 2

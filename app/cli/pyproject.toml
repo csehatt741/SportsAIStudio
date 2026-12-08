@@ -13,7 +13,7 @@ dependencies = [
 sportsai-cli = "sportsai_cli.main:main"
 
 [tool.uv.sources]
-sportsai-core = { workspace = true }
+sportsai-core = { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl" }
 
 [build-system]
 requires = ["uv_build>=0.8.2,<0.9"]
