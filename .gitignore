@@ -4,6 +4,8 @@ __pycache__
 *.pac
 *.keras
 .env
+.env.*
+!.env.example
 
 models
 configs

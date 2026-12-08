@@ -82,6 +82,12 @@ Activate the virtual environment when working with the backend or CLI:
 .\.venv\Scripts\Activate.ps1
 ```
 
+Copy the backend environment template and update the paths (such as `VIDEO_PATH`, `VIDEO_DETECTIONS_PATH`, `COOKIE_FILE`, and debug output paths) and Ollama settings to match your local setup:
+
+```powershell
+Copy-Item app\backend\.env.example app\backend\.env
+```
+
 ### Running the Application
 
 1. **Start the Backend** (from `app/backend` or with the workspace `.venv` activated):
