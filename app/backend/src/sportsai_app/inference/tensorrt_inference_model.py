@@ -18,7 +18,7 @@ class TensorRTInferenceModel(InferenceModel):
       self.context = context
       self.input_names = input_names
       self.output_names = output_names
-      self.stream = torch.cuda.current_stream()
+      self.stream = torch.cuda.Stream()
 
   def predict(self, features: dict[str, np.ndarray], batch_size: int, verbose: int):
     input_tensors: dict[str, list[torch.tensor]] = defaultdict(list)

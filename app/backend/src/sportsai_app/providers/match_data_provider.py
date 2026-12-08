@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx
 
-from sportsai_core.shared_types import PremierLeagueTeamClass
+from sportsai_core.types import PremierLeagueTeamClass
 
 class EventType(StrEnum):
   GOAL = "goal"

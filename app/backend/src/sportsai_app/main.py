@@ -38,14 +38,15 @@ from sportsai_app.person_tracker import create_person_tracker
 from sportsai_app.providers.match_data_provider import MatchDataProvider, PlayerDetails
 from sportsai_app.providers.video_detections_provider import VideoDetectionsProvider
 from sportsai_app.services.video_data_service import VideoDataService
-from sportsai_app.shared_types import Detection, FrameInfo, FramesPageInfo, HeaderInfo, MatchInfo, PlayerInfo, TeamInfo
+from sportsai_app.types import Detection, FrameInfo, FramesPageInfo, HeaderInfo, MatchInfo, PlayerInfo, TeamInfo
 from sportsai_app.inference.inference_model_factory import create_inference_model
 from sportsai_app.model_downloader import ensure_models
-from sportsai_core.models.scene_class_model import SCENE_CLASS_INPUT_IMAGE, SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE, SCENE_CLASS_SEQUENCE_LENGTH, preprocess_scene_class_images
+from sportsai_core.manifest import ModelType
+from sportsai_core.models.scene_class_model import SCENE_CLASS_INPUT_IMAGE, SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE, SCENE_CLASS_SEQUENCE_LENGTH, TRANSITION_SCENE_CUT_CLASSES, SceneClass, SceneCutClass, preprocess_scene_class_images
 from sportsai_core.models.event_class_model import EVENT_CLASS_INPUT_IMAGE, EVENT_CLASS_OUTPUT_REPLAY, EVENT_CLASS_OUTPUT_SCORING, EVENT_CLASS_SEQUENCE_LENGTH, preprocess_event_class_images
-from sportsai_core.models.person_class_model import PERSON_CLASS_INPUT_AWAY, PERSON_CLASS_INPUT_HOME, PERSON_CLASS_INPUT_IMAGE, PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE, PERSON_CLASS_OUTPUT_SIDE, PERSON_CLASS_OUTPUT_TYPE, preprocess_person_class_images
+from sportsai_core.models.person_class_model import PERSON_CLASS_INPUT_AWAY, PERSON_CLASS_INPUT_HOME, PERSON_CLASS_INPUT_IMAGE, PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE, PERSON_CLASS_OUTPUT_SIDE, PERSON_CLASS_OUTPUT_TYPE, PersonClass, SideClass, preprocess_person_class_images
 from sportsai_core.models.jersey_num_class_model import JERSEY_NUM_CLASS_INPUT_IMAGE, JERSEY_NUM_CLASS_OUTPUT_CONF, JERSEY_NUM_CLASS_OUTPUT_DIGIT_1, JERSEY_NUM_CLASS_OUTPUT_DIGIT_10, JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH, JERSEY_NUM_DIGIT_LENGTH_2_CLASS, JERSEY_NUM_REGION_DETECTION_IMAGE_SIZE, preprocess_jersey_num_class_images
-from sportsai_core.shared_types import TRANSITION_SCENE_CUT_CLASSES, ModelType, PremierLeagueTeamClass, SceneCutClass, PersonClass, YOLO_Classes, SceneClass, SideClass
+from sportsai_core.types import PremierLeagueTeamClass, YOLO_Class
 
 @dataclass
 class SceneCut:
@@ -1709,7 +1710,7 @@ def detect_people(frames: list[Frame]):
   det_results = person_detection_model.predict(
     prep_images,
     imgsz=prep_size,
-    classes=[YOLO_Classes.PERSON],
+    classes=[YOLO_Class.PERSON],
     quantize="fp16" if PERSON_DETECTION_MODEL_HALF_PRECISION else None,
     conf=PERSON_DETECTION_MIN_CONFIDENCE,
     iou=PERSON_DETECTION_MAX_IOU,

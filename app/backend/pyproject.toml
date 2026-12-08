@@ -22,6 +22,7 @@ dependencies = [
     "tensorflow==2.20.0",
     "tensorrt==10.16.1.11",    
     "torch==2.10.0",
+    "torchvision==0.25.0",
     "ultralytics==8.4.126",
     "uvicorn[standard]==0.42.0",
     "yt-dlp[default]==2026.11.23",
@@ -31,7 +32,7 @@ dependencies = [
 entrypoint = "sportsai_app.main:app"
 
 [tool.uv.sources]
-sportsai-core = { workspace = true }
+sportsai-core = { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl" }
 
 [build-system]
 requires = ["uv_build>=0.8.2,<0.9"]

@@ -1,21 +1,15 @@
 import hashlib
 import os
-from dotenv import load_dotenv
 import requests
 
-from github import Auth, Github, GithubException
+from github import Github, GithubException
 from github.GitRelease import GitRelease
 from github.GitReleaseAsset import GitReleaseAsset
 from pathlib import Path
 from rich import print
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TimeRemainingColumn, TransferSpeedColumn
 
-from sportsai_core.manifest import load_manifest
-from sportsai_core.shared_types import ModelType, hash_model_file
-
-load_dotenv()
-
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+from sportsai_core.manifest import ModelType, hash_model_file, load_manifest
 
 REQUEST_TIMEOUT = 30
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
@@ -67,8 +61,7 @@ def _is_model_file_exists_and_valid(model_path: Path, size: int, sha256: str) ->
   return hash_model_file(model_path) == sha256
 
 def _get_release(repository_name: str, tag: str) -> GitRelease:
-  auth = Auth.Token(GITHUB_TOKEN) if GITHUB_TOKEN else None
-  client = Github(auth=auth, timeout=REQUEST_TIMEOUT)
+  client = Github(timeout=REQUEST_TIMEOUT)
 
   return client.get_repo(repository_name).get_release(tag)
 
@@ -90,8 +83,6 @@ def _download_model(asset: GitReleaseAsset, target_path: Path, size: int, sha256
   # session ignores stream=True), so stream the asset's API URL with requests instead.
   # requests drops the Authorization header when GitHub redirects to its storage host.
   headers = {"Accept": "application/octet-stream"}
-  if GITHUB_TOKEN:
-    headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
 
   print(f"[blue]Downloading {asset.name}[/blue]")
 
