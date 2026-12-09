@@ -8,12 +8,13 @@ interface VideoPlayerControlsParams {
   hasVideo: boolean;
   isFullscreen: boolean;
   isAgentOpen: boolean;
+  isAgentAvailable: boolean;
   onToggleAgent: () => void;
   isSetupOpen: boolean;
   onToggleSetup: () => void;
 }
 
-export const VideoPlayerControls = ({videoRef, containerRef, hasVideo, isFullscreen, isAgentOpen, onToggleAgent, isSetupOpen, onToggleSetup}: VideoPlayerControlsParams) => {
+export const VideoPlayerControls = ({videoRef, containerRef, hasVideo, isFullscreen, isAgentOpen, isAgentAvailable, onToggleAgent, isSetupOpen, onToggleSetup}: VideoPlayerControlsParams) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -159,7 +160,8 @@ export const VideoPlayerControls = ({videoRef, containerRef, hasVideo, isFullscr
         size="sm"
         colorPalette={isAgentOpen ? "blue" : undefined}
         aria-pressed={isAgentOpen}
-        disabled={!hasVideo}
+        disabled={!hasVideo || !isAgentAvailable}
+        title={!isAgentAvailable ? "Agent is unavailable" : undefined}
       >
         Agent
       </Button>
