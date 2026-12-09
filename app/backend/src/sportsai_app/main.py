@@ -49,6 +49,10 @@ from sportsai_core.models.jersey_num_class_model import JERSEY_NUM_CLASS_INPUT_I
 from sportsai_core.types import PremierLeagueTeamClass, YOLO_Class
 
 @dataclass
+class Features:
+  use_agent: bool
+
+@dataclass
 class SceneCut:
   cls: SceneCutClass
   conf: float
@@ -279,15 +283,19 @@ class PlayerDetailsResponse(BaseModel):
       weight=player_details.weight,
     )
 
+class Capabilities(BaseModel):
+  agent: bool
+
+  @staticmethod
+  def from_features(features: Features):
+    return Capabilities(agent=features.use_agent)
+
 load_dotenv()
 
 MODEL_FOLDER = Path(os.getenv("MODEL_PATH")).resolve()
 VIDEO_FOLDER = Path(os.getenv("VIDEO_PATH"))
 VIDEO_DETECTIONS_PATH = Path(os.getenv("VIDEO_DETECTIONS_PATH"))
 AGENT_OLLAMA_HOST = os.getenv("AGENT_OLLAMA_HOST")
-AGENT_MODEL = os.getenv("AGENT_MODEL")
-AGENT_CONTEXT_LENGTH = int(os.getenv("AGENT_CONTEXT_LENGTH"))
-AGENT_MAX_STEPS = int(os.getenv("AGENT_MAX_STEPS"))
 SUPPORTED_VIDEO_SIZES = tuple(
     tuple(map(int, size.split("x")))
     for size in os.getenv("INFERENCE_SUPPORTED_VIDEO_SIZES", "").split(",")
@@ -391,6 +399,9 @@ PERSON_REFEREE_COLOR = (0, 0, 0)
 PERSON_OTHER_COLOR = (128, 0, 128)
 
 TEAM_CLASSES = list(PremierLeagueTeamClass)
+FEATURES = Features(
+  use_agent = AGENT_OLLAMA_HOST is not None
+)
 
 proxy: str = None
 match_data_provider = MatchDataProvider()
@@ -628,6 +639,9 @@ async def get_player_details(player_id: int):
 async def agent_chat(file_name: str, message: Annotated[str, Body(embed=True)]) -> AgentChatResponse:
   global agent
 
+  if not FEATURES.use_agent:
+    raise HTTPException(status_code=503, detail="Agent is not configured")
+
   if agent is None or agent.video_file_name != file_name:
     video_detections_file_path = get_video_detections_file_path(file_name)
       
@@ -646,9 +660,6 @@ async def agent_chat(file_name: str, message: Annotated[str, Body(embed=True)]) 
       video_file_name=file_name,
       match_info=match_info,
       host=AGENT_OLLAMA_HOST,
-      model=AGENT_MODEL,
-      context_length=AGENT_CONTEXT_LENGTH,
-      max_steps=AGENT_MAX_STEPS,
       find_video_detected_events=video_data_service.find_video_detected_events,
     )
 
@@ -666,6 +677,10 @@ async def stop_video_analysis():
   analyse_video_stop_event.clear()
 
   add_log_entry("[yellow]Video analysis stopped[/yellow]")
+
+@app.get("/capabilities")
+def get_capabilities() -> Capabilities:
+  return Capabilities.from_features(FEATURES)
 
 def search_video_file(file_name: str):
   video_file_paths = VIDEO_FOLDER.rglob(file_name)

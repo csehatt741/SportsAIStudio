@@ -34,7 +34,7 @@
 - **Frontend:** React, TypeScript, Vite, Chakra UI
 - **Backend:** Python 3.12, FastAPI, Uvicorn
 - **Computer Vision & Inference:** PyTorch, Ultralytics YOLO, ONNX Runtime (GPU), TensorRT, OpenCV, PyAV
-- **AI Agent:** Ollama (tool-calling conversational agent)
+- **AI Agent (optional):** Ollama (tool-calling conversational agent)
 - **Tooling:** `uv` (Python workspace), `pnpm` (Frontend)
 
 ---
@@ -65,7 +65,7 @@ SportsAIStudio/
 - **OS:** Windows (configured for `win32` with CUDA 12.8 PyTorch wheels)
 - **Python:** 3.12 (managed via [`uv`](https://docs.astral.sh/uv/))
 - **Node.js & pnpm:** For building and running the frontend
-- **Ollama:** Running locally for the conversational agent
+- **Ollama (optional):** Running locally if you want to use the conversational agent
 - **NVIDIA GPU:** Recommended for ONNX Runtime GPU / TensorRT inference
 
 ### Setup
@@ -82,7 +82,7 @@ Activate the virtual environment when working with the backend or CLI:
 .\.venv\Scripts\Activate.ps1
 ```
 
-Copy the backend environment template and update the paths (such as `VIDEO_PATH`, `VIDEO_DETECTIONS_PATH`, `COOKIE_FILE`, and debug output paths) and Ollama settings to match your local setup:
+Copy the backend environment template and update the paths (such as `VIDEO_PATH`, `VIDEO_DETECTIONS_PATH`, `COOKIE_FILE`, and debug output paths) and optional Ollama settings to match your local setup:
 
 ```powershell
 Copy-Item app\backend\.env.example app\backend\.env

@@ -7,6 +7,10 @@ import { AgentChat } from "./AgentChat";
 import { VideoSetupPopup } from "./VideoSetupPopup";
 import { PlayerDetails } from "./PlayerDetails";
 
+const zCapabilitiesResponse = z.object({
+  agent: z.boolean(),
+});
+
 const zDetection = z.object({
   i: z.number(),
   tc: z.number().nullable(),
@@ -171,6 +175,7 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
 
   const [videoSize, setVideoSize] = useState({ Width: 0, Height: 0 });
   const [isAgentOpen, setIsAgentOpen] = useState(false);
+  const [isAgentAvailable, setIsAgentAvailable] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
   const [selectionVideo, setSelectionVideo] = useState(video);
@@ -198,6 +203,24 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
     return () => {
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
     };
+  }, []);
+
+  useEffect(() => {
+    const loadCapabilities = async () => {
+      const response = await fetch("http://localhost:8000/capabilities");
+
+      if (!response.ok) return;
+
+      const capabilities = zCapabilitiesResponse.parse(await response.json());
+
+      setIsAgentAvailable(capabilities.agent);
+
+      if (!capabilities.agent) {
+        setIsAgentOpen(false);
+      }
+    };
+
+    loadCapabilities();
   }, []);
 
   const toggleAgent = useCallback(() => setIsAgentOpen(isOpen => !isOpen), []);
@@ -857,7 +880,7 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
             <PlayerDetails key={selectedPlayerId} playerId={selectedPlayerId} />
           </Box>
         )}
-        {video && <AgentChat key={video.fileName} isOpen={isAgentOpen} fileName={video.fileName} onPlayClips={playClips} />}
+        {video && isAgentAvailable && <AgentChat key={video.fileName} isOpen={isAgentOpen} fileName={video.fileName} onPlayClips={playClips} />}
         {!video && !isSetupOpen && (
           <Flex position="absolute" inset={0} zIndex={2} alignItems="center" justifyContent="center">
             <Button onClick={() => onSetupOpenChange(true)}>
@@ -875,6 +898,7 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
         hasVideo={!!video}
         isFullscreen={isFullscreen}
         isAgentOpen={isAgentOpen}
+        isAgentAvailable={isAgentAvailable}
         onToggleAgent={toggleAgent}
         isSetupOpen={isSetupOpen}
         onToggleSetup={toggleSetup}
