@@ -1207,7 +1207,7 @@ dependencies = [
     { name = "opencv-python", marker = "sys_platform == 'win32'" },
 ]
 wheels = [
-    { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl", hash = "sha256:f138dbe65d031759af8a6d7be8c2e430d89fa4a1d18a358c23eac2a70c17bf33" },
+    { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl", hash = "sha256:c42848202e1a354c655298d4c96a77b2a02f3e4e3da3c943f838a08a51b1dad7" },
 ]
 
 [package.metadata]

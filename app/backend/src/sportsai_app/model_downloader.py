@@ -11,16 +11,20 @@ from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TimeR
 
 from sportsai_core.manifest import ModelType, hash_model_file, load_manifest
 
+type HeadThresholds = list[float] | float
+type ModelThresholds = dict[ModelType, dict[str, HeadThresholds]]
+
 REQUEST_TIMEOUT = 30
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
-def ensure_models(model_paths: dict[ModelType, Path]):
+def ensure_models(model_paths: dict[ModelType, Path]) -> ModelThresholds:
   manifest = load_manifest()
 
   manifest_repository = str(manifest["repository"])
   manifest_tag = str(manifest["tag"])
   manifest_models = dict(manifest["models"])
 
+  model_thresholds: ModelThresholds = {}
   release: GitRelease | None = None
   errors: list[str] = []
 
@@ -30,6 +34,10 @@ def ensure_models(model_paths: dict[ModelType, Path]):
     manifest_file = model_mainfest["file"]
     manifest_size = int(model_mainfest["size"])
     manifest_sha256 = str(model_mainfest["sha256"])
+    manifest_thresholds = model_mainfest.get("thresholds")
+
+    if manifest_thresholds is not None:
+      model_thresholds[model_type] = manifest_thresholds
 
     if model_path.name != manifest_file:
       if not model_path.is_file():
@@ -53,6 +61,8 @@ def ensure_models(model_paths: dict[ModelType, Path]):
 
   if errors:
     raise RuntimeError("Model setup failed:\n" + "\n".join(f"  - {error}" for error in errors))
+
+  return model_thresholds
 
 def _is_model_file_exists_and_valid(model_path: Path, size: int, sha256: str) -> bool:
   if not model_path.is_file() or model_path.stat().st_size != size:
