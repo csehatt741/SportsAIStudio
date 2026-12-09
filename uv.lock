@@ -1137,12 +1137,16 @@ dependencies = [
     { name = "rich", marker = "sys_platform == 'win32'" },
     { name = "sportsai-core", marker = "sys_platform == 'win32'" },
     { name = "tensorflow", marker = "sys_platform == 'win32'" },
-    { name = "tensorrt", marker = "sys_platform == 'win32'" },
     { name = "torch", marker = "sys_platform == 'win32'" },
     { name = "torchvision", marker = "sys_platform == 'win32'" },
     { name = "ultralytics", marker = "sys_platform == 'win32'" },
     { name = "uvicorn", extra = ["standard"], marker = "sys_platform == 'win32'" },
     { name = "yt-dlp", extra = ["default"], marker = "sys_platform == 'win32'" },
+]
+
+[package.optional-dependencies]
+tensorrt = [
+    { name = "tensorrt", marker = "sys_platform == 'win32'" },
 ]
 
 [package.metadata]
@@ -1163,13 +1167,14 @@ requires-dist = [
     { name = "rich", specifier = "==15.0.0" },
     { name = "sportsai-core", url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl" },
     { name = "tensorflow", specifier = "==2.20.0" },
-    { name = "tensorrt", specifier = "==10.16.1.11" },
+    { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = "==10.16.1.11" },
     { name = "torch", specifier = "==2.10.0", index = "https://download.pytorch.org/whl/cu128" },
     { name = "torchvision", specifier = "==0.25.0", index = "https://download.pytorch.org/whl/cu128" },
     { name = "ultralytics", specifier = "==8.4.126" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.42.0" },
     { name = "yt-dlp", extras = ["default"], specifier = "==2026.11.23" },
 ]
+provides-extras = ["tensorrt"]
 
 [[package]]
 name = "sportsai-cli"
@@ -1178,6 +1183,10 @@ source = { editable = "app/cli" }
 dependencies = [
     { name = "rich", marker = "sys_platform == 'win32'" },
     { name = "sportsai-core", marker = "sys_platform == 'win32'" },
+]
+
+[package.optional-dependencies]
+tensorrt = [
     { name = "tensorrt", marker = "sys_platform == 'win32'" },
 ]
 
@@ -1185,8 +1194,9 @@ dependencies = [
 requires-dist = [
     { name = "rich", specifier = "==15.0.0" },
     { name = "sportsai-core", url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl" },
-    { name = "tensorrt", specifier = "==10.16.1.11" },
+    { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = "==10.16.1.11" },
 ]
+provides-extras = ["tensorrt"]
 
 [[package]]
 name = "sportsai-core"

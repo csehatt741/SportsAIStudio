@@ -19,7 +19,7 @@ if (-not (Test-Path .venv)) {
 }
 # --all-packages: install every workspace member (core, app) into the shared .venv
 # --locked: fail instead of silently re-resolving if uv.lock is out of date with pyproject.toml
-uv sync --locked --all-packages
+uv sync --locked --all-packages --extra tensorrt
 if ($LASTEXITCODE -ne 0) { throw 'uv sync failed' }
 
 Write-Host '==> Done. Activate with: .\.venv\Scripts\Activate.ps1' -ForegroundColor Green
