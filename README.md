@@ -33,7 +33,7 @@
 
 - **Frontend:** React, TypeScript, Vite, Chakra UI
 - **Backend:** Python 3.12, FastAPI, Uvicorn
-- **Computer Vision & Inference:** PyTorch, Ultralytics YOLO, ONNX Runtime (GPU), TensorRT, OpenCV, PyAV
+- **Computer Vision & Inference:** PyTorch, Ultralytics YOLO, ONNX Runtime (GPU), TensorRT (optional), OpenCV, PyAV
 - **AI Agent (optional):** Ollama (tool-calling conversational agent)
 - **Tooling:** `uv` (Python workspace), `pnpm` (Frontend)
 

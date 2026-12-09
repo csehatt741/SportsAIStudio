@@ -6,6 +6,10 @@ requires-python = "==3.12.*"
 dependencies = [
     "sportsai-core",
     "rich==15.0.0",
+]
+
+[project.optional-dependencies]
+tensorrt = [
     "tensorrt==10.16.1.11",
 ]
 

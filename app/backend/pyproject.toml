@@ -20,12 +20,16 @@ dependencies = [
     "requests==2.34.2",
     "rich==15.0.0",
     "tensorflow==2.20.0",
-    "tensorrt==10.16.1.11",    
     "torch==2.10.0",
     "torchvision==0.25.0",
     "ultralytics==8.4.126",
     "uvicorn[standard]==0.42.0",
     "yt-dlp[default]==2026.11.23",
+]
+
+[project.optional-dependencies]
+tensorrt = [
+    "tensorrt==10.16.1.11",
 ]
 
 [tool.fastapi]

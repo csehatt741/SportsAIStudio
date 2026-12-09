@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 import onnxruntime as ort
-import tensorrt as trt
 import torch
 
 from ultralytics.trackers.basetrack import TrackState
@@ -16,8 +15,6 @@ from ultralytics.trackers.utils import matching
 from ultralytics.trackers.utils.stracks import multi_gmc, parse_bboxes
 from ultralytics.utils import YAML
 from ultralytics.utils.metrics import bbox_ioa
-
-from sportsai_app.inference.tensorrt_inference_model import TensorRTInferenceModel
 
 PERSON_TRACKER_CONFIG_PATH = Path(__file__).parent / "person_tracker.yaml"
 
@@ -126,6 +123,9 @@ class _TensorRTReIDBackend:
   def __init__(self, model_path: Path, device: torch.device):
     if device.type != "cuda":
       raise ValueError("A TensorRT ReID engine requires a CUDA device")
+
+    from sportsai_app.inference.tensorrt_inference_model import TensorRTInferenceModel
+    import tensorrt as trt
 
     self.logger, self.runtime, self.engine, self.context = TensorRTInferenceModel.create_context(model_path)
     (self.input_name,), (self.output_name,) = TensorRTInferenceModel.get_io_names(self.engine)
