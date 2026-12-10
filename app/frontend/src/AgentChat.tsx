@@ -5,6 +5,7 @@ import { z } from "zod";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { apiUrl } from "./api";
 import { formatTime } from "./utils";
 import type { VideoClip } from "./types";
 
@@ -50,9 +51,7 @@ export const AgentChat = ({ isOpen, fileName, onPlayClips }: AgentChatParams) =>
     setIsSending(true);
 
     try {
-      const url = new URL(
-        `http://localhost:8000/video/${encodeURIComponent(fileName)}/agent/chat`,
-      );
+      const url = apiUrl(`/video/${encodeURIComponent(fileName)}/agent/chat`);
 
       const response = await fetch(url, {
         method: "POST",

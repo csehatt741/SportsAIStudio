@@ -1,5 +1,7 @@
 import os
 
+from sportsai_app.common import optional_env_path
+
 os.environ["KERAS_BACKEND"] = "torch"
 
 import asyncio
@@ -24,6 +26,8 @@ from dotenv import load_dotenv
 from enum import StrEnum
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from itertools import batched
 from pathvalidate import sanitize_filename
 from pydantic import BaseModel
@@ -34,8 +38,9 @@ from typing import Annotated, Any, TextIO
 from ultralytics.engine.results import Boxes
 from ultralytics.utils.checks import check_imgsz
 
+from sportsai_app import __version__
 from sportsai_app.agent.agent import Agent, AgentReply
-from sportsai_app.constants import MODELS_FOLDER
+from sportsai_app.constants import MODELS_FOLDER, PROJECT_ROOT, STATIC_FOLDER
 from sportsai_app.dashboard import DashboardState, ParamsState, VideoState, create_dashboard, create_logs_panel, create_params_panel, create_queues_panel, create_video_panel
 from sportsai_app.person_tracker import PersonTracker, create_person_tracker
 from sportsai_app.providers.match_data_provider import MatchDataProvider, PlayerDetails
@@ -309,8 +314,8 @@ def _parse_optional_float_list_env(name: str) -> list[float] | None:
     return None
   return [float(x) for x in value.split(",")]
 
-VIDEO_FOLDER = Path(os.getenv("VIDEO_PATH"))
-VIDEO_DETECTIONS_PATH = Path(os.getenv("VIDEO_DETECTIONS_PATH"))
+VIDEO_FOLDER = optional_env_path("VIDEO_PATH", default=PROJECT_ROOT / "videos")
+VIDEO_DETECTIONS_PATH = optional_env_path("VIDEO_DETECTIONS_PATH", default=PROJECT_ROOT / "detections")
 AGENT_OLLAMA_HOST = os.getenv("AGENT_OLLAMA_HOST")
 SUPPORTED_VIDEO_SIZES = tuple(
     tuple(map(int, size.split("x")))
@@ -388,14 +393,29 @@ CLIENT_ADDRESS = os.getenv("CLIENT_ADDRESS")
 COOKIE_FILE = os.getenv("COOKIE_FILE")
 
 SHOW_PERFORMANCE_METRICS = (os.getenv("INFERENCE_SHOW_PERFORMANCE_METRICS", "False").lower() == "true")
-SAVE_DETECTED_PERSON_INFO = (os.getenv("INFERENCE_SAVE_DETECTED_PERSON_INFO", "False").lower() == "true")
-SAVE_DETECTED_PERSON_INFO_FOLDER = Path(os.getenv("INFERENCE_SAVE_DETECTED_PERSON_INFO_PATH"))
-SAVED_IMAGES = int(os.getenv("INFERENCE_SAVED_IMAGES"))
-SAVE_SCENE_IMAGES = (os.getenv("INFERENCE_SAVE_SCENE_IMAGES", "False").lower() == "true")
-SAVE_EVENT_IMAGES = (os.getenv("INFERENCE_SAVE_EVENT_IMAGES", "False").lower() == "true")
-SAVE_PERSON_IMAGES = (os.getenv("INFERENCE_SAVE_PERSON_IMAGES", "False").lower() == "true")
-SAVE_JERSEY_NUM_IMAGES = (os.getenv("INFERENCE_SAVE_JERSEY_NUM_IMAGES", "False").lower() == "true")
-SAVE_IMAGES_FOLDER = Path(os.getenv("INFERENCE_SAVE_IMAGES_PATH"))
+SAVE_DETECTED_PERSON_INFO_FOLDER = optional_env_path("INFERENCE_SAVE_DETECTED_PERSON_INFO_PATH")
+SAVE_DETECTED_PERSON_INFO = (
+  os.getenv("INFERENCE_SAVE_DETECTED_PERSON_INFO", "False").lower() == "true"
+  and SAVE_DETECTED_PERSON_INFO_FOLDER is not None
+)
+SAVED_IMAGES = int(os.getenv("INFERENCE_SAVED_IMAGES", "0"))
+SAVE_IMAGES_FOLDER = optional_env_path("INFERENCE_SAVE_IMAGES_PATH")
+SAVE_SCENE_IMAGES = (
+  os.getenv("INFERENCE_SAVE_SCENE_IMAGES", "False").lower() == "true"
+  and SAVE_IMAGES_FOLDER is not None
+)
+SAVE_EVENT_IMAGES = (
+  os.getenv("INFERENCE_SAVE_EVENT_IMAGES", "False").lower() == "true"
+  and SAVE_IMAGES_FOLDER is not None
+)
+SAVE_PERSON_IMAGES = (
+  os.getenv("INFERENCE_SAVE_PERSON_IMAGES", "False").lower() == "true"
+  and SAVE_IMAGES_FOLDER is not None
+)
+SAVE_JERSEY_NUM_IMAGES = (
+  os.getenv("INFERENCE_SAVE_JERSEY_NUM_IMAGES", "False").lower() == "true"
+  and SAVE_IMAGES_FOLDER is not None
+)
 
 SCENE_CLASS_STRIDE = SCENE_CLASS_SEQUENCE_LENGTH - SCENE_CLASS_OVERLAP
 SCENE_CLASS_FRAMES_BATCH_SIZE = (SCENE_CLASS_BATCH_SIZE - 1) * SCENE_CLASS_STRIDE + SCENE_CLASS_SEQUENCE_LENGTH
@@ -553,13 +573,18 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
-app.add_middleware(
-  CORSMiddleware,
-  allow_origins=[ CLIENT_ADDRESS ],
-  allow_credentials=True,
-  allow_methods=["*"],
-  allow_headers=["*"],
-)
+if CLIENT_ADDRESS:
+  app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[ CLIENT_ADDRESS ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+  )
+
+@app.get("/health")
+def get_health():
+  return {"status": "ok", "version": __version__}
 
 @app.get("/video/formats")
 async def get_youtube_video_formats(url: str) -> list[YouTubeVideoFormat]:
@@ -717,6 +742,20 @@ async def stop_video_analysis():
 @app.get("/capabilities")
 def get_capabilities() -> Capabilities:
   return Capabilities.from_features(FEATURES)
+
+if STATIC_FOLDER.exists():
+  INDEX_PATH = STATIC_FOLDER / "index.html"
+  ASSETS_FOLDER = STATIC_FOLDER / "assets"
+
+  app.mount("/assets", StaticFiles(directory=ASSETS_FOLDER), name="assets")
+
+  @app.get("/{full_path:path}", include_in_schema=False)
+  def serve_frontend(full_path: str):
+    if full_path:
+      candidate = (STATIC_FOLDER / full_path).resolve()
+      if candidate.is_file() and candidate.is_relative_to(STATIC_FOLDER):
+        return FileResponse(candidate)
+    return FileResponse(INDEX_PATH)
 
 def search_video_file(file_name: str):
   video_file_paths = VIDEO_FOLDER.rglob(file_name)

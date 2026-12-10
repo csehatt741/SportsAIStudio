@@ -6,6 +6,7 @@ import { VideoPlayerControls } from "./VideoPlayerControls";
 import { AgentChat } from "./AgentChat";
 import { VideoSetupPopup } from "./VideoSetupPopup";
 import { PlayerDetails } from "./PlayerDetails";
+import { apiUrl } from "./api";
 
 const zCapabilitiesResponse = z.object({
   agent: z.boolean(),
@@ -207,7 +208,7 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
 
   useEffect(() => {
     const loadCapabilities = async () => {
-      const response = await fetch("http://localhost:8000/capabilities");
+      const response = await fetch(apiUrl("/capabilities"));
 
       if (!response.ok) return;
 
@@ -430,18 +431,14 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
       return null;
     }
 
-    const url = new URL(
-      `http://localhost:8000/video/${encodeURIComponent(video.fileName)}/detections`,
+    const url = apiUrl(
+      `/video/${encodeURIComponent(video.fileName)}/detections`,
+      {
+        cursor: cursor ?? undefined,
+        from: cursor ? undefined : mediaTime,
+        framesCount,
+      },
     );
-
-    if (cursor) {
-      url.searchParams.set("cursor", cursor);
-    }
-    else {
-      url.searchParams.set("from", mediaTime.toString());
-    }
-
-    url.searchParams.set("framesCount", framesCount.toString());
 
     const response = await fetch(url, {
       method: "GET",

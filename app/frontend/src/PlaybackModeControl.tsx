@@ -1,5 +1,6 @@
 import { Button, Flex, RadioGroup } from "@chakra-ui/react";
 import { useEffect, useState } from "react";
+import { apiUrl } from "./api";
 import type { Video } from "./types";
 
 interface PlaybackModeControlParams {
@@ -42,11 +43,7 @@ export const PlaybackModeControl = ({ video, onVideoStateChanged }: PlaybackMode
       return
     }
 
-    const url = new URL("http://localhost:8000/video/analyse");
-
-    if (isAdaptive) {
-      url.searchParams.set("adaptive", "true");
-    }
+    const url = apiUrl("/video/analyse", isAdaptive ? { adaptive: true } : undefined);
 
     const response = await fetch(url, {
         method: "POST",
@@ -80,7 +77,7 @@ export const PlaybackModeControl = ({ video, onVideoStateChanged }: PlaybackMode
   }
 
   const stopVideoAnalysis = async () => {
-    const response = await fetch("http://localhost:8000/video/analysis/stop", {
+    const response = await fetch(apiUrl("/video/analysis/stop"), {
         method: "POST",
       });
 
