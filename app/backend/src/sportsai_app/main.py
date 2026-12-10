@@ -31,7 +31,6 @@ from pathlib import Path
 from rich.live import Live
 from typing import Annotated, Any, TextIO
 
-from ultralytics import YOLO
 from ultralytics.engine.results import Boxes
 from ultralytics.utils.checks import check_imgsz
 
@@ -45,6 +44,7 @@ from sportsai_app.services.video_data_service import VideoDataService
 from sportsai_app.types import Detection, FrameInfo, FramesPageInfo, HeaderInfo, MatchInfo, PlayerInfo, TeamInfo
 from sportsai_app.inference.inference_model import InferenceModel
 from sportsai_app.inference.inference_model_factory import create_inference_model
+from sportsai_app.inference.yolo_detector import YoloDetector
 from sportsai_app.model_downloader import ensure_models
 from sportsai_core.manifest import ModelType
 from sportsai_core.models.scene_class_model import SCENE_CLASS_INPUT_IMAGE, SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE, SCENE_CLASS_SEQUENCE_LENGTH, TRANSITION_SCENE_CUT_CLASSES, SceneClass, SceneCutClass, preprocess_scene_class_images
@@ -342,7 +342,6 @@ PERSON_DETECTION_HALF_IMAGE_SIZE = (os.getenv("INFERENCE_PERSON_DETECTION_HALF_I
 PERSON_DETECTION_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_PERSON_DETECTION_MODEL")
 PERSON_DETECTION_MODEL_HALF_PRECISION = (os.getenv("INFERENCE_PERSON_DETECTION_MODEL_HALF_PRECISION", "False").lower() == "true")
 PERSON_DETECTION_MIN_CONFIDENCE = float(os.getenv("INFERENCE_PERSON_DETECTION_MIN_CONFIDENCE"))
-PERSON_DETECTION_MAX_IOU = float(os.getenv("INFERENCE_PERSON_DETECTION_MAX_IOU"))
 PERSON_DETECTION_MAX_DETECTIONS = int(os.getenv("INFERENCE_PERSON_DETECTION_MAX_DETECTIONS"))
 PERSON_TRACK_QUEUE_SIZE = int(os.getenv("INFERENCE_PERSON_TRACK_QUEUE_SIZE"))
 PERSON_TRACK_BATCH_SIZE = int(os.getenv("INFERENCE_PERSON_TRACK_BATCH_SIZE"))
@@ -360,7 +359,6 @@ JERSEY_NUM_REGION_DETECTION_BATCH_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_REG
 JERSEY_NUM_REGION_DETECTION_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MODEL")
 JERSEY_NUM_REGION_DETECTION_MODEL_HALF_PRECISION = (os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MODEL_HALF_PRECISION", "False").lower() == "true")
 JERSEY_NUM_REGION_DETECTION_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MIN_CONFIDENCE"))
-JERSEY_NUM_REGION_DETECTION_MAX_IOU = float(os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MAX_IOU"))
 JERSEY_NUM_REGION_DETECTION_MIN_WIDTH, JERSEY_NUM_REGION_DETECTION_MIN_HEIGHT = tuple(int(x) for x in os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MIN_SIZE").split(","))
 JERSEY_NUM_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_CLASS_QUEUE_SIZE"))
 JERSEY_NUM_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_CLASS_BATCH_SIZE"))
@@ -453,7 +451,7 @@ QUEUES = {
   QueueNames.ProcessDetections: process_detections_queue,
 }
 
-class_results_cache = TTLCache(maxsize=1000, ttl=600)
+class_results_cache = TTLCache(maxsize=10000, ttl=600)
 frame_batch_counter = 0
 
 def add_log_entry(message: str):
@@ -486,8 +484,8 @@ JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS = MODEL_THRESHOLDS[ModelType.JERSEY_NU
 JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS = MODEL_THRESHOLDS[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH] if JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS is None else JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS
 
 models_lock = threading.Lock()
-person_detection_model: YOLO | None = None
-jersey_num_region_detection_model: YOLO | None = None
+person_detection_model: YoloDetector | None = None
+jersey_num_region_detection_model: YoloDetector | None = None
 scene_class_model: InferenceModel | None = None
 event_class_model: InferenceModel | None = None
 person_class_model: InferenceModel | None = None
@@ -1771,48 +1769,27 @@ def dashboard_worker():
 def detect_people(frames: list[Frame]):
   t_base = time.perf_counter()
 
-  prep_size = frames[0].prep_size
-  prep_images = [
-    cv2.cvtColor(f.image, cv2.COLOR_RGB2BGR)
-    for f in frames
+  det_arrays = person_detection_model.detect(
+    [f.image for f in frames],
+    conf=PERSON_DETECTION_MIN_CONFIDENCE,
+    classes=[YOLO_Class.PERSON],
+    max_det=PERSON_DETECTION_MAX_DETECTIONS,
+  )
+
+  detections = [
+    FrameDetection(frame, Boxes(det_array, frame.image.shape[:2]))
+    for frame, det_array in zip(frames, det_arrays)
   ]
 
-  t_rgb2bgr = time.perf_counter()
-
-  if len(prep_images) < PERSON_DETECTION_BATCH_SIZE:
-    empty_image = np.zeros_like(prep_images[0])
-    prep_images.extend(([empty_image] * (PERSON_DETECTION_BATCH_SIZE - len(prep_images))))
-
-  t_batching = time.perf_counter()
-
-  det_results = person_detection_model.predict(
-    prep_images,
-    imgsz=prep_size,
-    classes=[YOLO_Class.PERSON],
-    quantize="fp16" if PERSON_DETECTION_MODEL_HALF_PRECISION else None,
-    conf=PERSON_DETECTION_MIN_CONFIDENCE,
-    iou=PERSON_DETECTION_MAX_IOU,
-    max_det=PERSON_DETECTION_MAX_DETECTIONS,
-    verbose=False)
-
-  t_predict = time.perf_counter()
-
-  detections: list[FrameDetection] = []
-
-  for frame, result in zip(frames, det_results):
-    boxes = result.boxes.cpu().numpy()
-
-    detections.append(FrameDetection(frame, boxes))
-
-  t_evaluate = time.perf_counter()
+  t_total = time.perf_counter() - t_base
 
   if SHOW_PERFORMANCE_METRICS:
-    add_log_entry(f"detect_people - RGB->BGR: {t_rgb2bgr - t_base}")
-    add_log_entry(f"detect_people - batching: {t_batching - t_rgb2bgr}")
-    add_log_entry(f"detect_people - predict: {t_predict - t_batching}")
-    add_log_entry(f"detect_people - predict speed/image: {det_results[0].speed}")
-    add_log_entry(f"detect_people - evaluate: {t_evaluate - t_predict}")
-    add_log_entry(f"detect_people - total: {t_evaluate - t_base}")
+    timings = person_detection_model.last_timings
+
+    add_log_entry(f"detect_people - preprocess: {timings.get('preprocess', 0.0)}")
+    add_log_entry(f"detect_people - infer: {timings.get('infer', 0.0)}")
+    add_log_entry(f"detect_people - postprocess: {timings.get('postprocess', 0.0)}")
+    add_log_entry(f"detect_people - total: {t_total}")
 
   add_log_entry(f"{len(detections)} people detected")
 
@@ -1961,38 +1938,20 @@ def detect_jersey_num_region(best_person_detections: list[PersonDetection], fram
   for batch_detections in batched(player_with_visible_jersey_num_detections, JERSEY_NUM_REGION_DETECTION_BATCH_SIZE):
     t_batch_base = time.perf_counter()
 
-    batch_prep_images = [
-      cv2.cvtColor(d.image, cv2.COLOR_RGB2BGR)
-      for d in batch_detections
-    ]
-
-    t_batch_rgb2bgr = time.perf_counter()
-
-    if len(batch_prep_images) < JERSEY_NUM_REGION_DETECTION_BATCH_SIZE:
-      empty_image = np.zeros_like(batch_prep_images[0])
-      batch_prep_images.extend(([empty_image] * (JERSEY_NUM_REGION_DETECTION_BATCH_SIZE - len(batch_prep_images))))
-
-    t_batch_extend = time.perf_counter()
-
-    det_results = jersey_num_region_detection_model.predict(
-      batch_prep_images,
-      imgsz=JERSEY_NUM_REGION_DETECTION_IMAGE_SIZE,
-      quantize="fp16" if JERSEY_NUM_REGION_DETECTION_MODEL_HALF_PRECISION else None,
+    det_arrays = jersey_num_region_detection_model.detect(
+      [d.image for d in batch_detections],
       conf=JERSEY_NUM_REGION_DETECTION_MIN_CONFIDENCE,
-      iou=JERSEY_NUM_REGION_DETECTION_MAX_IOU,
       max_det=2,
-      verbose=False)
+    )
 
     t_batch_predict = time.perf_counter()
 
-    for detection, result in zip(batch_detections, det_results):
-      boxes = result.boxes.cpu().numpy()
-
+    for detection, det_array in zip(batch_detections, det_arrays):
       regions: list[JerseyNumRegionDetection] = []
 
-      for box in boxes:
-        bbox = box.xyxy[0].astype(int).tolist()
-        conf = box.conf[0].astype(float)
+      for row in det_array:
+        bbox = row[:4].astype(int).tolist()
+        conf = float(row[4])
 
         x1, y1, x2, y2 = bbox
         w, h = x2 - x1, y2 - y1
@@ -2012,10 +1971,11 @@ def detect_jersey_num_region(best_person_detections: list[PersonDetection], fram
     t_batch_evaluate = time.perf_counter()
 
     if SHOW_PERFORMANCE_METRICS:
-      add_log_entry(f"detect_jersey_num - batch RGB->BGR: {t_batch_rgb2bgr - t_batch_base}")
-      add_log_entry(f"detect_jersey_num - batch extend: {t_batch_extend - t_batch_rgb2bgr}")
-      add_log_entry(f"detect_jersey_num - batch predict: {t_batch_predict - t_batch_extend}")
-      add_log_entry(f"detect_jersey_num - batch predict speed/image: {det_results[0].speed}")
+      timings = jersey_num_region_detection_model.last_timings
+
+      add_log_entry(f"detect_jersey_num - batch preprocess: {timings.get('preprocess', 0.0)}")
+      add_log_entry(f"detect_jersey_num - batch infer: {timings.get('infer', 0.0)}")
+      add_log_entry(f"detect_jersey_num - batch postprocess: {timings.get('postprocess', 0.0)}")
       add_log_entry(f"detect_jersey_num - batch evaluate: {t_batch_evaluate - t_batch_predict}")
       add_log_entry(f"detect_jersey_num - batch total: {t_batch_evaluate - t_batch_base}")
 
@@ -2575,8 +2535,8 @@ def load_models():
     add_log_entry("[blue]Loading models...[/blue]")
 
     try:
-      person_detection_model = YOLO(PERSON_DETECTION_MODEL, task="detect")
-      jersey_num_region_detection_model = YOLO(JERSEY_NUM_REGION_DETECTION_MODEL, task="detect")
+      person_detection_model = YoloDetector(PERSON_DETECTION_MODEL)
+      jersey_num_region_detection_model = YoloDetector(JERSEY_NUM_REGION_DETECTION_MODEL)
       scene_class_model = create_inference_model(SCENE_CLASS_MODEL)
       event_class_model = create_inference_model(EVENT_CLASS_MODEL)
       person_class_model = create_inference_model(PERSON_CLASS_MODEL)
@@ -2620,6 +2580,8 @@ def _unload_models_unlocked():
   add_log_entry("[blue]Unloading models...[/blue]")
 
   for model in (
+    person_detection_model,
+    jersey_num_region_detection_model,
     scene_class_model,
     event_class_model,
     person_class_model,
