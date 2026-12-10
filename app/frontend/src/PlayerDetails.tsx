@@ -1,6 +1,7 @@
 import { Box, Flex, Image, Skeleton, SkeletonCircle, Text } from "@chakra-ui/react";
 import { Fragment, useEffect, useState } from "react";
 import { z } from "zod";
+import { apiUrl } from "./api";
 
 const zPlayerDetails = z.object({
   name: z.string(),
@@ -39,7 +40,7 @@ export const PlayerDetails = ({ playerId }: PlayerDetailsParams) => {
 
     const loadDetails = async () => {
       try {
-        const response = await fetch(`http://localhost:8000/players/${playerId}`, {
+        const response = await fetch(apiUrl(`/players/${playerId}`), {
           signal: abortController.signal,
         });
 

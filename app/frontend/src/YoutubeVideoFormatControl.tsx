@@ -1,6 +1,7 @@
 import { IconButton, Input, InputGroup, Popover, Portal, Text } from "@chakra-ui/react";
 import { VideoFormatsTable } from "./VideoFormatsTable";
 import { useContext, useRef, useState } from "react";
+import { apiUrl } from "./api";
 import type { VideoFormat } from "./types";
 import { PortalContainerContext } from "./PortalContainerContext";
 
@@ -23,7 +24,7 @@ export const YoutubeVideoFormatControl = ({url, selectedFormat, onSelectedFormat
     setIsLoadingFormats(true);
     setIsLoadingFormatsFailed(false);
 
-    const response = await fetch(`http://localhost:8000/video/formats?url=${encodeURIComponent(url)}`, {
+    const response = await fetch(apiUrl("/video/formats", { url }), {
         method: "GET",
         headers: { "Content-Type": "application/json" }
       });

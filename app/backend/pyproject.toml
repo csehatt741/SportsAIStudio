@@ -32,6 +32,9 @@ tensorrt = [
     "tensorrt==10.16.1.11",
 ]
 
+[project.scripts]
+sportsai-app = "sportsai_app.server:main"
+
 [tool.fastapi]
 entrypoint = "sportsai_app.main:app"
 
