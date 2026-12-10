@@ -95,6 +95,16 @@ class TensorRTInferenceModel(InferenceModel):
       for output_name, outputs in preds.items()
     }
 
+  def close(self) -> None:
+    if self.stream is not None:
+      self.stream.synchronize()
+
+    self.context = None
+    self.engine = None
+    self.runtime = None
+    self.logger = None
+    self.stream = None
+
   @staticmethod
   def create_context(model: Path):
     logger = trt.Logger(trt.Logger.WARNING)
