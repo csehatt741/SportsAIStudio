@@ -297,7 +297,7 @@ def test_load_and_unload_models_lifecycle(main_module):
   tracker = MagicMock(name="tracker")
 
   with (
-    patch.object(main_module, "YOLO", side_effect=yolo_models),
+    patch.object(main_module, "YoloDetector", side_effect=yolo_models),
     patch.object(main_module, "create_inference_model", side_effect=inf_models),
     patch.object(main_module, "create_person_tracker", return_value=tracker),
     patch.object(main_module.torch.cuda, "is_available", return_value=True),
@@ -317,6 +317,8 @@ def test_load_and_unload_models_lifecycle(main_module):
 
     main_module.unload_models()
 
+    for m in yolo_models:
+      m.close.assert_called_once()
     for m in inf_models:
       m.close.assert_called_once()
     tracker.close.assert_called_once()
@@ -336,6 +338,8 @@ def test_load_and_unload_models_lifecycle(main_module):
 
 
 def test_load_models_rolls_back_on_partial_failure(main_module):
+  person_det_model = MagicMock(name="person_det")
+  jersey_det_model = MagicMock(name="jersey_det")
   scene_model = MagicMock(name="scene")
 
   def failing_create_inference_model(path):
@@ -344,12 +348,14 @@ def test_load_models_rolls_back_on_partial_failure(main_module):
     raise RuntimeError("boom")
 
   with (
-    patch.object(main_module, "YOLO", side_effect=[MagicMock(), MagicMock()]),
+    patch.object(main_module, "YoloDetector", side_effect=[person_det_model, jersey_det_model]),
     patch.object(main_module, "create_inference_model", side_effect=failing_create_inference_model),
     pytest.raises(RuntimeError, match="boom"),
   ):
     main_module.load_models()
 
+  person_det_model.close.assert_called_once()
+  jersey_det_model.close.assert_called_once()
   scene_model.close.assert_called_once()
   assert main_module.person_detection_model is None
   assert main_module.jersey_num_region_detection_model is None
