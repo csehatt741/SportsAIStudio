@@ -58,3 +58,6 @@ class ONNXInferenceModel(InferenceModel):
     }
 
     return pred
+
+  def close(self) -> None:
+    self.session = None

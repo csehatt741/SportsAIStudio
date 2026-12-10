@@ -2,14 +2,17 @@ import os
 
 os.environ["KERAS_BACKEND"] = "torch"
 
+import asyncio
 import av
 import base64
 import cv2
+import gc
 import json
 import numpy as np
 import queue
 import threading
 import time
+import torch
 import yt_dlp
 
 from cachetools import TTLCache
@@ -35,11 +38,12 @@ from ultralytics.utils.checks import check_imgsz
 from sportsai_app.agent.agent import Agent, AgentReply
 from sportsai_app.constants import MODELS_FOLDER
 from sportsai_app.dashboard import DashboardState, ParamsState, VideoState, create_dashboard, create_logs_panel, create_params_panel, create_queues_panel, create_video_panel
-from sportsai_app.person_tracker import create_person_tracker
+from sportsai_app.person_tracker import PersonTracker, create_person_tracker
 from sportsai_app.providers.match_data_provider import MatchDataProvider, PlayerDetails
 from sportsai_app.providers.video_detections_provider import VideoDetectionsProvider
 from sportsai_app.services.video_data_service import VideoDataService
 from sportsai_app.types import Detection, FrameInfo, FramesPageInfo, HeaderInfo, MatchInfo, PlayerInfo, TeamInfo
+from sportsai_app.inference.inference_model import InferenceModel
 from sportsai_app.inference.inference_model_factory import create_inference_model
 from sportsai_app.model_downloader import ensure_models
 from sportsai_core.manifest import ModelType
@@ -481,14 +485,15 @@ JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS = MODEL_THRESHOLDS[ModelType.JERSEY_N
 JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS = MODEL_THRESHOLDS[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_1] if JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS is None else JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS
 JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS = MODEL_THRESHOLDS[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH] if JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS is None else JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS
 
-person_detection_model = YOLO(PERSON_DETECTION_MODEL, task="detect")
-jersey_num_region_detection_model = YOLO(JERSEY_NUM_REGION_DETECTION_MODEL, task="detect")
-scene_class_model = create_inference_model(SCENE_CLASS_MODEL)
-event_class_model = create_inference_model(EVENT_CLASS_MODEL)
-person_class_model = create_inference_model(PERSON_CLASS_MODEL)
-jersey_num_class_model = create_inference_model(JERSEY_NUM_CLASS_MODEL)
+models_lock = threading.Lock()
+person_detection_model: YOLO | None = None
+jersey_num_region_detection_model: YOLO | None = None
+scene_class_model: InferenceModel | None = None
+event_class_model: InferenceModel | None = None
+person_class_model: InferenceModel | None = None
+jersey_num_class_model: InferenceModel | None = None
 
-person_tracker = create_person_tracker(PERSON_TRACK_REID_MODEL)
+person_tracker: PersonTracker | None = None
 person_ids_by_track_id: dict[int, int] = {}
 next_person_id = 1
 
@@ -522,7 +527,9 @@ classify_events_frame_id_increment: float = None
 
 dashboard_state = DashboardState()
 
-analyse_video_stop_event = threading.Event()
+video_analysis_stop_event = threading.Event()
+video_analysis_stopped_event = threading.Event()
+video_analysis_finished_event = threading.Event()
 shutdown_event = threading.Event()
 
 @asynccontextmanager
@@ -540,6 +547,11 @@ async def lifespan(app: FastAPI):
   yield
   # Shutdown
   shutdown_event.set()
+
+  if is_processing_video:
+    video_analysis_stop_event.set()
+
+    await asyncio.to_thread(video_analysis_stopped_event.wait)
 
 app = FastAPI(lifespan=lifespan)
 
@@ -610,6 +622,9 @@ async def analyse_video(
   video: Annotated[Video, Body()],
   is_adaptive: Annotated[bool, Query(alias="adaptive")] = False,
 ):
+  if is_processing_video:
+    raise HTTPException(status_code=409, detail="Video analysis is already running")
+  
   await process_video(video, is_adaptive)
 
 @app.get("/video/{file_name}/detections")
@@ -692,12 +707,12 @@ async def agent_chat(file_name: str, message: Annotated[str, Body(embed=True)]) 
 
 @app.post("/video/analysis/stop")
 async def stop_video_analysis():
-  analyse_video_stop_event.set()
+  if is_processing_video:
+    video_analysis_stop_event.set()
 
-  for thread in analyse_video_threads:
-    thread.join()
+    await asyncio.to_thread(video_analysis_stopped_event.wait)
 
-  analyse_video_stop_event.clear()
+  video_analysis_stopped_event.clear()
 
   add_log_entry("[yellow]Video analysis stopped[/yellow]")
 
@@ -723,32 +738,40 @@ async def process_video(video: Video, is_adaptive: bool):
   global analysis_video_detections_provider
   global analyse_video_threads
 
+  video_analysis_stopped_event.clear()
   is_processing_video = True
+  
+  try:
+    VIDEO_DETECTIONS_PATH.mkdir(parents=True, exist_ok=True)
 
-  VIDEO_DETECTIONS_PATH.mkdir(parents=True, exist_ok=True)
+    video_detections_file_path = get_video_detections_file_path(video.file_name)
+    analysis_video_detections_provider = VideoDetectionsProvider(video_detections_file_path)
 
-  video_detections_file_path = get_video_detections_file_path(video.file_name)
-  analysis_video_detections_provider = VideoDetectionsProvider(video_detections_file_path)
+    header_info: HeaderInfo
 
-  header_info: HeaderInfo
+    if not video_detections_file_path.exists():
+      with open(video_detections_file_path, "w", encoding="utf-8") as f:
+        match_info = await match_data_provider.get_match_info(season=2025, home_team_name=video.home_team, away_team_name=video.away_team)
 
-  if not video_detections_file_path.exists():
-    with open(video_detections_file_path, "w", encoding="utf-8") as f:
-      match_info = await match_data_provider.get_match_info(season=2025, home_team_name=video.home_team, away_team_name=video.away_team)
-
-      header_info = HeaderInfo(
-        match=MatchInfo(
-          home=TeamInfo(cls=TEAM_CLASSES.index(match_info.home.cls), name=str(match_info.home.cls), squad={player.shirt_number: PlayerInfo(id=player.id, name=player.name) for player in match_info.home.players}),
-          away=TeamInfo(cls=TEAM_CLASSES.index(match_info.away.cls), name=str(match_info.away.cls), squad={player.shirt_number: PlayerInfo(id=player.id, name=player.name) for player in match_info.away.players})
+        header_info = HeaderInfo(
+          match=MatchInfo(
+            home=TeamInfo(cls=TEAM_CLASSES.index(match_info.home.cls), name=str(match_info.home.cls), squad={player.shirt_number: PlayerInfo(id=player.id, name=player.name) for player in match_info.home.players}),
+            away=TeamInfo(cls=TEAM_CLASSES.index(match_info.away.cls), name=str(match_info.away.cls), squad={player.shirt_number: PlayerInfo(id=player.id, name=player.name) for player in match_info.away.players})
+          )
         )
-      )
-      data = header_info.model_dump(by_alias=True, exclude_none=True)
-      line = json.dumps(data, separators=(',', ':')) + "\n"
-      f.write(line)
-  else:
-    with open(video_detections_file_path, "r", encoding="utf-8") as detections_file:
-      line = detections_file.readline()
-      header_info = HeaderInfo.model_validate(json.loads(line))
+        data = header_info.model_dump(by_alias=True, exclude_none=True)
+        line = json.dumps(data, separators=(',', ':')) + "\n"
+        f.write(line)
+    else:
+      with open(video_detections_file_path, "r", encoding="utf-8") as detections_file:
+        line = detections_file.readline()
+        header_info = HeaderInfo.model_validate(json.loads(line))
+
+    await asyncio.to_thread(load_models)
+  except Exception:
+    is_processing_video = False
+    video_analysis_stopped_event.set()
+    raise
 
   extractor_thread = threading.Thread(
     target=extract_images_worker,
@@ -816,6 +839,12 @@ async def process_video(video: Video, is_adaptive: bool):
     name="adjust_analysis_parameters_worker"
   )
 
+  analysis_cleanup_thread = threading.Thread(
+    target=video_analysis_cleanup_worker,
+    daemon=True,
+    name="video_analysis_cleanup_worker"
+  )
+
   extractor_thread.start()
   scene_class_thread.start()
   event_class_thread.start()
@@ -835,13 +864,15 @@ async def process_video(video: Video, is_adaptive: bool):
     person_class_thread,
     jesrey_num_detect_thread,
     jesrey_num_class_thread,
-    detection_process_thread
+    detection_process_thread,
   ]
 
   if is_adaptive:
     analysis_parameters_thread.start()
 
     analyse_video_threads.append(analysis_parameters_thread)
+
+  analysis_cleanup_thread.start()
 
 def extract_images_worker(video: Video, video_detections_file_path: Path):
   global extract_video_frame_id_increment
@@ -879,7 +910,7 @@ def extract_images_worker(video: Video, video_detections_file_path: Path):
   frames_batch: list[Frame] = list()
 
   for frame in container.decode(video_stream):
-    if analyse_video_stop_event.is_set():
+    if video_analysis_stop_event.is_set():
       break
 
     if (
@@ -1562,8 +1593,6 @@ def dispatch_to_process_detections_queue(batch: ProcessDetectionsBatch):
   update_queue_state(QueueNames.ProcessDetections)
 
 def process_detections_worker(video_detections_file_path: Path):
-  global is_processing_video
-
   last_detected_frame = analysis_video_detections_provider.get_last_detected_frame()
   next_frame_id = float(last_detected_frame.id) + 1 if last_detected_frame is not None else float(0)
   unprocessed_frames: list[Frame] = []
@@ -1595,7 +1624,7 @@ def process_detections_worker(video_detections_file_path: Path):
     frame_infos=[f.to_frame_info() for f in unprocessed_frames],
   )
 
-  is_processing_video = False
+  video_analysis_finished_event.set()
 
   add_log_entry("[blue]Processing detections finished[/blue]")
 
@@ -1603,7 +1632,7 @@ def adjust_analysis_parameters_worker():
   global extract_video_frame_id_increment
 
   while True:
-    if analyse_video_stop_event.is_set():
+    if video_analysis_finished_event.is_set() or video_analysis_stop_event.is_set():
       break
 
     video_state = dashboard_state.video
@@ -1632,6 +1661,19 @@ def adjust_analysis_parameters_worker():
       extract_video_frame_id_increment -= FRAME_ID_INCREMENT_CHANGE
 
     params_state.frame_id_increment = extract_video_frame_id_increment
+
+def video_analysis_cleanup_worker():
+  global is_processing_video
+
+  for thread in analyse_video_threads:
+    thread.join()
+
+  unload_models()
+
+  video_analysis_finished_event.clear()
+  video_analysis_stop_event.clear()
+  is_processing_video = False
+  video_analysis_stopped_event.set()
 
 def create_frame_infos(frames: list[Frame], unprocessed_frames: list[Frame], next_frame_id: float):
   frame_infos: list[FrameInfo] = []
@@ -2519,3 +2561,86 @@ def update_video_detected_frames(frames: list[Frame | FrameInfo]):
 
 def get_video_detections_file_path(file_name: str):
   return VIDEO_DETECTIONS_PATH / f"{sanitize_filename(file_name)}.jsonl"
+
+def load_models():
+  global person_detection_model
+  global jersey_num_region_detection_model
+  global scene_class_model
+  global event_class_model
+  global person_class_model
+  global jersey_num_class_model
+  global person_tracker
+
+  with models_lock:
+    add_log_entry("[blue]Loading models...[/blue]")
+
+    try:
+      person_detection_model = YOLO(PERSON_DETECTION_MODEL, task="detect")
+      jersey_num_region_detection_model = YOLO(JERSEY_NUM_REGION_DETECTION_MODEL, task="detect")
+      scene_class_model = create_inference_model(SCENE_CLASS_MODEL)
+      event_class_model = create_inference_model(EVENT_CLASS_MODEL)
+      person_class_model = create_inference_model(PERSON_CLASS_MODEL)
+      jersey_num_class_model = create_inference_model(JERSEY_NUM_CLASS_MODEL)
+      person_tracker = create_person_tracker(PERSON_TRACK_REID_MODEL)
+    except Exception:
+      _unload_models_unlocked()
+      raise
+
+    add_log_entry("[green]Models loaded[/green]")
+
+def unload_models():
+  with models_lock:
+    _unload_models_unlocked()
+
+def _unload_models_unlocked():
+  global person_detection_model
+  global jersey_num_region_detection_model
+  global scene_class_model
+  global event_class_model
+  global person_class_model
+  global jersey_num_class_model
+  global person_tracker
+
+  has_loaded_models = any(
+    model is not None
+    for model in (
+      person_detection_model,
+      jersey_num_region_detection_model,
+      scene_class_model,
+      event_class_model,
+      person_class_model,
+      jersey_num_class_model,
+      person_tracker,
+    )
+  )
+
+  if not has_loaded_models:
+    return
+
+  add_log_entry("[blue]Unloading models...[/blue]")
+
+  for model in (
+    scene_class_model,
+    event_class_model,
+    person_class_model,
+    jersey_num_class_model,
+    person_tracker,
+  ):
+    if model is not None:
+      model.close()
+
+  person_detection_model = None
+  jersey_num_region_detection_model = None
+  scene_class_model = None
+  event_class_model = None
+  person_class_model = None
+  jersey_num_class_model = None
+  person_tracker = None
+  person_ids_by_track_id.clear()
+
+  gc.collect()
+
+  if torch.cuda.is_available():
+    torch.cuda.empty_cache()
+
+  add_log_entry("[green]Models unloaded[/green]")

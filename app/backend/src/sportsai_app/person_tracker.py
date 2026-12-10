@@ -118,6 +118,9 @@ class _OnnxReIDBackend:
 
     return io_binding.copy_outputs_to_cpu()[0]
 
+  def close(self) -> None:
+    self.session = None
+
 
 class _TensorRTReIDBackend:
   def __init__(self, model_path: Path, device: torch.device):
@@ -144,6 +147,12 @@ class _TensorRTReIDBackend:
     self.context.execute_async_v3(stream.cuda_stream)
 
     return output.float().cpu().numpy()  # enqueued on `stream` by the caller, waits for the engine
+
+  def close(self) -> None:
+    self.context = None
+    self.engine = None
+    self.runtime = None
+    self.logger = None
 
 
 class PersonReIDEncoder:
@@ -186,6 +195,15 @@ class PersonReIDEncoder:
           embeddings[image_index][box_index] = embedding
 
     return embeddings
+
+  def close(self) -> None:
+    if self.stream is not None:
+      self.stream.synchronize()
+      self.stream = None
+
+    if self.backend is not None:
+      self.backend.close()
+      self.backend = None
 
   def _crop(self, images: list[np.ndarray], boxes: list[np.ndarray]) -> tuple[np.ndarray, list[tuple[int, int]]]:
     """Crops resized on the CPU: OpenCV releases the GIL, so this runs alongside the other pipeline threads (resizing
@@ -408,6 +426,19 @@ class PersonTracker(BOTSORT):
         self._warp = None
 
     return outputs
+
+  def close(self) -> None:
+    if self._camera_motion_executor is not None:
+      self._camera_motion_executor.shutdown(wait=True)
+      self._camera_motion_executor = None
+
+    if self._appearance_executor is not None:
+      self._appearance_executor.shutdown(wait=True)
+      self._appearance_executor = None
+
+    if self.encoder is not None:
+      self.encoder.close()
+      self.encoder = None
 
   def _estimate_camera_motion(self, images: list[np.ndarray], resets: list[bool]) -> list[np.ndarray]:
     warps = []
