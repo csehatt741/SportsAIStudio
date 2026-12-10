@@ -1,0 +1,79 @@
+name: Release App
+
+on:
+  push:
+    tags:
+      - "app-v*"
+  workflow_dispatch:
+    inputs:
+      min_launcher_version:
+        description: "Minimum compatible launcher version"
+        required: false
+        default: "0.1.0"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate tag matches app version
+        if: startsWith(github.ref, 'refs/tags/app-v')
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $tagVersion = $tag -replace '^app-v', ''
+          $toml = Get-Content -Raw -Path app/backend/pyproject.toml
+          $match = [regex]::Match($toml, '(?m)^version\s*=\s*"([^"]+)"')
+          if (-not $match.Success) {
+            throw "Could not parse version from app/backend/pyproject.toml"
+          }
+          $pkgVersion = $match.Groups[1].Value
+          if ($tagVersion -ne $pkgVersion) {
+            throw "Tag '$tag' (version '$tagVersion') does not match app/backend/pyproject.toml version '$pkgVersion'"
+          }
+          Write-Host "Validated tag $tag matches package version $pkgVersion"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack (pnpm)
+        run: corepack enable
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Build app release artifacts
+        run: |
+          $minLauncher = "${{ inputs.min_launcher_version || '0.1.0' }}"
+          .\scripts\build-app.ps1 -MinLauncherVersion $minLauncher
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sportsai-app-dist
+          path: dist/app/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/app-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          make_latest: false
+          generate_release_notes: true
+          files: |
+            dist/app/sportsai_app-*.whl
+            dist/app/requirements.txt
+            dist/app/app-manifest.json
