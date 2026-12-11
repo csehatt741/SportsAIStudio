@@ -126,7 +126,7 @@ finally {
 }
 
 # 3. Collect release artifacts into dist/launcher/
-$installerName = "SportsAIStudio-Launcher-Setup-$LauncherVersion.exe"
+$installerName = "SportsAIStudio-Launcher-Setup.exe"
 $blockmapName = "$installerName.blockmap"
 $latestYmlName = "latest.yml"
 

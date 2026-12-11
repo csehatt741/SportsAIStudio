@@ -70,6 +70,6 @@ jobs:
           make_latest: true
           generate_release_notes: true
           files: |
-            dist/launcher/SportsAIStudio-Launcher-Setup-*.exe
-            dist/launcher/SportsAIStudio-Launcher-Setup-*.exe.blockmap
+            dist/launcher/SportsAIStudio-Launcher-Setup.exe
+            dist/launcher/SportsAIStudio-Launcher-Setup.exe.blockmap
             dist/launcher/latest.yml
