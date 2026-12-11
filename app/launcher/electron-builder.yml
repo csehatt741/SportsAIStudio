@@ -19,7 +19,7 @@ win:
     - target: nsis
       arch:
         - x64
-  artifactName: "SportsAIStudio-Launcher-Setup-${version}.${ext}"
+  artifactName: "SportsAIStudio-Launcher-Setup.${ext}"
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
