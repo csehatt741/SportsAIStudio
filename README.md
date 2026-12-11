@@ -10,6 +10,8 @@
 
 </div>
 
+> **Note:** The prototype installer is currently unsigned, so Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to proceed.
+
 ### Current Support
 
 - **Competitions:**
@@ -79,6 +81,7 @@ SportsAIStudio/
 ## Installation (Windows)
 
 1. Download [**SportsAIStudio-Launcher-Setup.exe**](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe) (Windows x64) and run the installer.
+   > **Note:** The prototype installer is currently unsigned, so Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to proceed.
 2. Launch **SportsAI Studio**. On first run, the launcher installs the latest `app-v*` release using its bundled `uv` runtime, starts FastAPI, and opens the web app in your default browser.
 3. Optional: click **Config** in the launcher to customize settings (such as `VIDEO_PATH`, `COOKIE_FILE`, or `AGENT_OLLAMA_HOST`), then click **Restart**.
 
