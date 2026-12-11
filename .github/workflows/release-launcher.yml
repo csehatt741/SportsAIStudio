@@ -1,0 +1,74 @@
+name: Release Launcher
+
+on:
+  push:
+    tags:
+      - "launcher-v*"
+  workflow_dispatch:
+    inputs:
+      uv_version:
+        description: "Pinned uv version to bundle with the launcher"
+        required: false
+        default: "0.8.2"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate tag matches launcher version
+        if: startsWith(github.ref, 'refs/tags/launcher-v')
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $tagVersion = $tag -replace '^launcher-v', ''
+          $pkg = Get-Content -Raw -Path app/launcher/package.json | ConvertFrom-Json
+          $pkgVersion = [string]$pkg.version
+          if ($tagVersion -ne $pkgVersion) {
+            throw "Tag '$tag' (version '$tagVersion') does not match app/launcher/package.json version '$pkgVersion'"
+          }
+          Write-Host "Validated tag $tag matches package version $pkgVersion"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: app/launcher/pnpm-lock.yaml
+
+      - name: Build launcher installer
+        run: |
+          $uvVer = "${{ inputs.uv_version || '0.8.2' }}"
+          .\scripts\build-launcher.ps1 -UvVersion $uvVer
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sportsai-launcher-dist
+          path: dist/launcher/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/launcher-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          make_latest: false
+          generate_release_notes: true
+          files: |
+            dist/launcher/SportsAIStudio-Launcher-Setup-*.exe
+            dist/launcher/SportsAIStudio-Launcher-Setup-*.exe.blockmap
+            dist/launcher/latest.yml
