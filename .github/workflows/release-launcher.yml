@@ -1,4 +1,5 @@
 name: Release Launcher
+run-name: Release Launcher (${{ github.ref_name }})
 
 on:
   push:
