@@ -173,7 +173,11 @@ export class AppUpdater {
         message: "Installing runtime dependencies (cached wheels reused)...",
       });
       this.log("\x1b[36m==> Installing dependencies with uv...\x1b[0m\r\n");
-      await this.runUv(uvExe, ["pip", "install", "--python", venvPython, "-r", stagedReqs], uvEnv);
+      await this.runUv(
+        uvExe,
+        ["pip", "install", "--python", venvPython, "--index-strategy", "unsafe-best-match", "-r", stagedReqs],
+        uvEnv,
+      );
 
       this.onProgress({
         target: "app",
