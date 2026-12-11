@@ -1,7 +1,5 @@
 import os
 
-from sportsai_app.common import optional_env_path
-
 os.environ["KERAS_BACKEND"] = "torch"
 
 import asyncio
@@ -10,11 +8,13 @@ import base64
 import cv2
 import gc
 import json
+import logging
 import numpy as np
 import queue
 import threading
 import time
 import torch
+import traceback
 import yt_dlp
 
 from cachetools import TTLCache
@@ -24,23 +24,25 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from dotenv import load_dotenv
 from enum import StrEnum
-from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from itertools import batched
+from logging.handlers import RotatingFileHandler
 from pathvalidate import sanitize_filename
 from pydantic import BaseModel
 from pathlib import Path
 from rich.live import Live
+from rich.markup import escape as escape_markup
 from typing import Annotated, Any, TextIO
 
 from ultralytics.engine.results import Boxes
 from ultralytics.utils.checks import check_imgsz
 
-from sportsai_app import __version__
+from sportsai_app import __version__, constants
 from sportsai_app.agent.agent import Agent, AgentReply
-from sportsai_app.constants import MODELS_FOLDER, PROJECT_ROOT, STATIC_FOLDER
+from sportsai_app.common import optional_env_path
 from sportsai_app.dashboard import DashboardState, ParamsState, VideoState, create_dashboard, create_logs_panel, create_params_panel, create_queues_panel, create_video_panel
 from sportsai_app.person_tracker import PersonTracker, create_person_tracker
 from sportsai_app.providers.match_data_provider import MatchDataProvider, PlayerDetails
@@ -51,12 +53,12 @@ from sportsai_app.inference.inference_model import InferenceModel
 from sportsai_app.inference.inference_model_factory import create_inference_model
 from sportsai_app.inference.yolo_detector import YoloDetector
 from sportsai_app.model_downloader import ensure_models
-from sportsai_core.manifest import ModelType
-from sportsai_core.models.scene_class_model import SCENE_CLASS_INPUT_IMAGE, SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE, SCENE_CLASS_SEQUENCE_LENGTH, TRANSITION_SCENE_CUT_CLASSES, SceneClass, SceneCutClass, preprocess_scene_class_images
-from sportsai_core.models.event_class_model import EVENT_CLASS_INPUT_IMAGE, EVENT_CLASS_OUTPUT_REPLAY, EVENT_CLASS_OUTPUT_SCORING, EVENT_CLASS_SEQUENCE_LENGTH, preprocess_event_class_images
-from sportsai_core.models.person_class_model import PERSON_CLASS_INPUT_AWAY, PERSON_CLASS_INPUT_HOME, PERSON_CLASS_INPUT_IMAGE, PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE, PERSON_CLASS_OUTPUT_SIDE, PERSON_CLASS_OUTPUT_TYPE, PersonClass, SideClass, preprocess_person_class_images
-from sportsai_core.models.jersey_num_class_model import JERSEY_NUM_CLASS_INPUT_IMAGE, JERSEY_NUM_CLASS_OUTPUT_CONF, JERSEY_NUM_CLASS_OUTPUT_DIGIT_1, JERSEY_NUM_CLASS_OUTPUT_DIGIT_10, JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH, JERSEY_NUM_DIGIT_LENGTH_2_CLASS, JERSEY_NUM_REGION_DETECTION_IMAGE_SIZE, preprocess_jersey_num_class_images
-from sportsai_core.types import PremierLeagueTeamClass, YOLO_Class
+from sportsai_model.manifest import ModelType
+from sportsai_model.models.scene_class_model import SCENE_CLASS_INPUT_IMAGE, SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE, SCENE_CLASS_SAMPLE_FPS, SCENE_CLASS_SEQUENCE_LENGTH, TRANSITION_SCENE_CUT_CLASSES, SceneClass, SceneCutClass, preprocess_scene_class_images
+from sportsai_model.models.event_class_model import EVENT_CLASS_INPUT_IMAGE, EVENT_CLASS_OUTPUT_REPLAY, EVENT_CLASS_OUTPUT_SCORING, EVENT_CLASS_SAMPLE_FPS, EVENT_CLASS_SEQUENCE_LENGTH, preprocess_event_class_images
+from sportsai_model.models.person_class_model import PERSON_CLASS_INPUT_AWAY, PERSON_CLASS_INPUT_HOME, PERSON_CLASS_INPUT_IMAGE, PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE, PERSON_CLASS_OUTPUT_SIDE, PERSON_CLASS_OUTPUT_TYPE, PersonClass, SideClass, preprocess_person_class_images
+from sportsai_model.models.jersey_num_class_model import JERSEY_NUM_CLASS_INPUT_IMAGE, JERSEY_NUM_CLASS_OUTPUT_CONF, JERSEY_NUM_CLASS_OUTPUT_DIGIT_1, JERSEY_NUM_CLASS_OUTPUT_DIGIT_10, JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH, JERSEY_NUM_DIGIT_LENGTH_2_CLASS, JERSEY_NUM_REGION_DETECTION_IMAGE_SIZE, preprocess_jersey_num_class_images
+from sportsai_model.types import PremierLeagueTeamClass, YOLO_Class
 
 @dataclass
 class Features:
@@ -302,81 +304,53 @@ class Capabilities(BaseModel):
 
 load_dotenv()
 
-def _parse_optional_float_env(name: str) -> float | None:
-  value = os.getenv(name)
-  if value is None or not value.strip():
-    return None
-  return float(value)
-
-def _parse_optional_float_list_env(name: str) -> list[float] | None:
-  value = os.getenv(name)
-  if value is None or not value.strip():
-    return None
-  return [float(x) for x in value.split(",")]
-
-VIDEO_FOLDER = optional_env_path("VIDEO_PATH", default=PROJECT_ROOT / "videos")
-VIDEO_DETECTIONS_PATH = optional_env_path("VIDEO_DETECTIONS_PATH", default=PROJECT_ROOT / "detections")
+MODELS_FOLDER = optional_env_path("MODEL_PATH", default=constants.PROJECT_ROOT / "models").resolve()
+STATIC_FOLDER = optional_env_path("FRONTEND_DIST_PATH", default=constants.PACKAGE_ROOT / "static").resolve()
+LOGS_FOLDER = optional_env_path("LOGS_PATH", default=constants.PROJECT_ROOT / "logs").resolve()
+VIDEO_FOLDER = optional_env_path("VIDEO_PATH", default=constants.PROJECT_ROOT / "videos")
+VIDEO_DETECTIONS_PATH = optional_env_path("VIDEO_DETECTIONS_PATH", default=constants.PROJECT_ROOT / "detections")
 AGENT_OLLAMA_HOST = os.getenv("AGENT_OLLAMA_HOST")
-SUPPORTED_VIDEO_SIZES = tuple(
-    tuple(map(int, size.split("x")))
-    for size in os.getenv("INFERENCE_SUPPORTED_VIDEO_SIZES", "").split(",")
-)
-SCENE_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_SCENE_CLASS_QUEUE_SIZE"))
-SCENE_CLASS_QUEUE_BATCH_SIZE = int(os.getenv("INFERENCE_SCENE_CLASS_QUEUE_BATCH_SIZE"))
-SCENE_CLASS_QUEUE_BATCH_SIZE = int(os.getenv("INFERENCE_SCENE_CLASS_QUEUE_BATCH_SIZE"))
-SCENE_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_SCENE_CLASS_BATCH_SIZE"))
-SCENE_CLASS_OVERLAP = int(os.getenv("INFERENCE_SCENE_CLASS_OVERLAP"))
-SCENE_CLASS_SAMPLE_FPS = int(os.getenv("INFERENCE_SCENE_CLASS_SAMPLE_FPS"))
-SCENE_CLASS_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_SCENE_CLASS_MODEL")
-SCENE_CLASS_SCENE_THRESHOLDS = _parse_optional_float_list_env("INFERENCE_SCENE_CLASS_SCENE_THRESHOLDS")
-SCENE_CLASS_SCENE_MIN_CONFIDENCE = float(os.getenv("INFERENCE_SCENE_CLASS_SCENE_MIN_CONFIDENCE"))
-SCENE_CLASS_CUT_THRESHOLDS = _parse_optional_float_list_env("INFERENCE_SCENE_CLASS_CUT_THRESHOLDS")
-SCENE_CLASS_CUT_MIN_CONFIDENCE = float(os.getenv("INFERENCE_SCENE_CLASS_CUT_MIN_CONFIDENCE"))
-EVENT_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_EVENT_CLASS_QUEUE_SIZE"))
-EVENT_CLASS_QUEUE_BATCH_SIZE = int(os.getenv("INFERENCE_EVENT_CLASS_QUEUE_BATCH_SIZE"))
-EVENT_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_EVENT_CLASS_BATCH_SIZE"))
-EVENT_CLASS_MARGINS = int(os.getenv("INFERENCE_EVENT_CLASS_MARGINS"))
-EVENT_CLASS_SAMPLE_FPS = int(os.getenv("INFERENCE_EVENT_CLASS_SAMPLE_FPS"))
-EVENT_CLASS_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_EVENT_CLASS_MODEL")
-EVENT_CLASS_REPLAY_THRESHOLD = _parse_optional_float_env("INFERENCE_EVENT_CLASS_REPLAY_THRESHOLD")
-EVENT_CLASS_SCORING_THRESHOLD = _parse_optional_float_env("INFERENCE_EVENT_CLASS_SCORING_THRESHOLD")
-EVENT_CLASS_SCORING_NMS_RADIUS = int(os.getenv("INFERENCE_EVENT_CLASS_SCORING_NMS_RADIUS"))
-PERSON_DETECTION_QUEUE_SIZE = int(os.getenv("INFERENCE_PERSON_DETECTION_QUEUE_SIZE"))
-PERSON_DETECTION_BATCH_SIZE = int(os.getenv("INFERENCE_PERSON_DETECTION_BATCH_SIZE"))
-PERSON_DETECTION_HALF_IMAGE_SIZE = (os.getenv("INFERENCE_PERSON_DETECTION_HALF_IMAGE_SIZE", "False").lower() == "true")
-PERSON_DETECTION_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_PERSON_DETECTION_MODEL")
-PERSON_DETECTION_MODEL_HALF_PRECISION = (os.getenv("INFERENCE_PERSON_DETECTION_MODEL_HALF_PRECISION", "False").lower() == "true")
-PERSON_DETECTION_MIN_CONFIDENCE = float(os.getenv("INFERENCE_PERSON_DETECTION_MIN_CONFIDENCE"))
-PERSON_DETECTION_MAX_DETECTIONS = int(os.getenv("INFERENCE_PERSON_DETECTION_MAX_DETECTIONS"))
-PERSON_TRACK_QUEUE_SIZE = int(os.getenv("INFERENCE_PERSON_TRACK_QUEUE_SIZE"))
-PERSON_TRACK_BATCH_SIZE = int(os.getenv("INFERENCE_PERSON_TRACK_BATCH_SIZE"))
-PERSON_TRACK_REID_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_PERSON_TRACK_REID_MODEL")
-PERSON_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_PERSON_CLASS_QUEUE_SIZE"))
-PERSON_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_PERSON_CLASS_BATCH_SIZE"))
-PERSON_CLASS_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_PERSON_CLASS_MODEL")
-PERSON_CLASS_TYPE_THRESHOLDS = _parse_optional_float_list_env("INFERENCE_PERSON_CLASS_TYPE_THRESHOLDS")
-PERSON_CLASS_TYPE_MIN_CONFIDENCE = float(os.getenv("INFERENCE_PERSON_CLASS_TYPE_MIN_CONFIDENCE"))
-PERSON_CLASS_SIDE_THRESHOLDS = _parse_optional_float_list_env("INFERENCE_PERSON_CLASS_SIDE_THRESHOLDS")
-PERSON_CLASS_SIDE_MIN_CONFIDENCE = float(os.getenv("INFERENCE_PERSON_CLASS_SIDE_MIN_CONFIDENCE"))
-PERSON_CLASS_JERSEY_NUM_VISIBLE_THRESHOLD = _parse_optional_float_env("INFERENCE_PERSON_CLASS_JERSEY_NUM_VISIBLE_THRESHOLD")
-JERSEY_NUM_REGION_DETECTION_QUEUE_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_QUEUE_SIZE"))
-JERSEY_NUM_REGION_DETECTION_BATCH_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_BATCH_SIZE"))
-JERSEY_NUM_REGION_DETECTION_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MODEL")
-JERSEY_NUM_REGION_DETECTION_MODEL_HALF_PRECISION = (os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MODEL_HALF_PRECISION", "False").lower() == "true")
-JERSEY_NUM_REGION_DETECTION_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MIN_CONFIDENCE"))
-JERSEY_NUM_REGION_DETECTION_MIN_WIDTH, JERSEY_NUM_REGION_DETECTION_MIN_HEIGHT = tuple(int(x) for x in os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MIN_SIZE").split(","))
-JERSEY_NUM_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_CLASS_QUEUE_SIZE"))
-JERSEY_NUM_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_CLASS_BATCH_SIZE"))
-JERSEY_NUM_CLASS_MIN_CLASS_RESULTS = int(os.getenv("INFERENCE_JERSEY_NUM_CLASS_MIN_CLASS_RESULTS"))
-JERSEY_NUM_CLASS_MODEL = MODELS_FOLDER / os.getenv("INFERENCE_JERSEY_NUM_CLASS_MODEL")
-JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS = _parse_optional_float_list_env("INFERENCE_JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS")
-JERSEY_NUM_CLASS_DIGIT_10_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_CLASS_DIGIT_10_MIN_CONFIDENCE"))
-JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS = _parse_optional_float_list_env("INFERENCE_JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS")
-JERSEY_NUM_CLASS_DIGIT_1_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_CLASS_DIGIT_1_MIN_CONFIDENCE"))
-JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS = _parse_optional_float_list_env("INFERENCE_JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS")
-JERSEY_NUM_CLASS_DIGIT_LENGTH_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_CLASS_DIGIT_LENGTH_MIN_CONFIDENCE"))
-JERSEY_NUM_CLASS_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_CLASS_MIN_CONFIDENCE"))
-PROCESS_DETECTIONS_QUEUE_SIZE = int(os.getenv("INFERENCE_PROCESS_DETECTIONS_QUEUE_SIZE"))
+SCENE_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_SCENE_CLASS_QUEUE_SIZE", constants.DEFAULT_SCENE_CLASS_QUEUE_SIZE))
+SCENE_CLASS_QUEUE_BATCH_SIZE = int(os.getenv("INFERENCE_SCENE_CLASS_QUEUE_BATCH_SIZE", constants.DEFAULT_SCENE_CLASS_QUEUE_BATCH_SIZE))
+SCENE_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_SCENE_CLASS_BATCH_SIZE", constants.DEFAULT_SCENE_CLASS_BATCH_SIZE))
+SCENE_CLASS_OVERLAP = int(os.getenv("INFERENCE_SCENE_CLASS_OVERLAP", constants.DEFAULT_SCENE_CLASS_OVERLAP))
+SCENE_CLASS_MODEL = optional_env_path("INFERENCE_SCENE_CLASS_MODEL", parent=MODELS_FOLDER)
+SCENE_CLASS_SCENE_MIN_CONFIDENCE = float(os.getenv("INFERENCE_SCENE_CLASS_SCENE_MIN_CONFIDENCE", constants.DEFAULT_SCENE_CLASS_SCENE_MIN_CONFIDENCE))
+SCENE_CLASS_CUT_MIN_CONFIDENCE = float(os.getenv("INFERENCE_SCENE_CLASS_CUT_MIN_CONFIDENCE", constants.DEFAULT_SCENE_CLASS_CUT_MIN_CONFIDENCE))
+EVENT_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_EVENT_CLASS_QUEUE_SIZE", constants.DEFAULT_EVENT_CLASS_QUEUE_SIZE))
+EVENT_CLASS_QUEUE_BATCH_SIZE = int(os.getenv("INFERENCE_EVENT_CLASS_QUEUE_BATCH_SIZE", constants.DEFAULT_EVENT_CLASS_QUEUE_BATCH_SIZE))
+EVENT_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_EVENT_CLASS_BATCH_SIZE", constants.DEFAULT_EVENT_CLASS_BATCH_SIZE))
+EVENT_CLASS_MARGINS = int(os.getenv("INFERENCE_EVENT_CLASS_MARGINS", constants.DEFAULT_EVENT_CLASS_MARGINS))
+EVENT_CLASS_MODEL = optional_env_path("INFERENCE_EVENT_CLASS_MODEL", parent=MODELS_FOLDER)
+EVENT_CLASS_SCORING_NMS_RADIUS = int(os.getenv("INFERENCE_EVENT_CLASS_SCORING_NMS_RADIUS", constants.DEFAULT_EVENT_CLASS_SCORING_NMS_RADIUS))
+PERSON_DETECTION_QUEUE_SIZE = int(os.getenv("INFERENCE_PERSON_DETECTION_QUEUE_SIZE", constants.DEFAULT_PERSON_DETECTION_QUEUE_SIZE))
+PERSON_DETECTION_BATCH_SIZE = int(os.getenv("INFERENCE_PERSON_DETECTION_BATCH_SIZE", constants.DEFAULT_PERSON_DETECTION_BATCH_SIZE))
+PERSON_DETECTION_HALF_IMAGE_SIZE = (os.getenv("INFERENCE_PERSON_DETECTION_HALF_IMAGE_SIZE", constants.DEFAULT_PERSON_DETECTION_HALF_IMAGE_SIZE).lower() == "true")
+PERSON_DETECTION_MODEL = optional_env_path("INFERENCE_PERSON_DETECTION_MODEL", parent=MODELS_FOLDER)
+PERSON_DETECTION_MIN_CONFIDENCE = float(os.getenv("INFERENCE_PERSON_DETECTION_MIN_CONFIDENCE", constants.DEFAULT_PERSON_DETECTION_MIN_CONFIDENCE))
+PERSON_DETECTION_MAX_DETECTIONS = int(os.getenv("INFERENCE_PERSON_DETECTION_MAX_DETECTIONS", constants.DEFAULT_PERSON_DETECTION_MAX_DETECTIONS))
+PERSON_TRACK_QUEUE_SIZE = int(os.getenv("INFERENCE_PERSON_TRACK_QUEUE_SIZE", constants.DEFAULT_PERSON_TRACK_QUEUE_SIZE))
+PERSON_TRACK_BATCH_SIZE = int(os.getenv("INFERENCE_PERSON_TRACK_BATCH_SIZE", constants.DEFAULT_PERSON_TRACK_BATCH_SIZE))
+PERSON_TRACK_REID_MODEL = optional_env_path("INFERENCE_PERSON_TRACK_REID_MODEL", parent=MODELS_FOLDER)
+PERSON_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_PERSON_CLASS_QUEUE_SIZE", constants.DEFAULT_PERSON_CLASS_QUEUE_SIZE))
+PERSON_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_PERSON_CLASS_BATCH_SIZE", constants.DEFAULT_PERSON_CLASS_BATCH_SIZE))
+PERSON_CLASS_MODEL = optional_env_path("INFERENCE_PERSON_CLASS_MODEL", parent=MODELS_FOLDER)
+PERSON_CLASS_TYPE_MIN_CONFIDENCE = float(os.getenv("INFERENCE_PERSON_CLASS_TYPE_MIN_CONFIDENCE", constants.DEFAULT_PERSON_CLASS_TYPE_MIN_CONFIDENCE))
+PERSON_CLASS_SIDE_MIN_CONFIDENCE = float(os.getenv("INFERENCE_PERSON_CLASS_SIDE_MIN_CONFIDENCE", constants.DEFAULT_PERSON_CLASS_SIDE_MIN_CONFIDENCE))
+JERSEY_NUM_REGION_DETECTION_QUEUE_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_QUEUE_SIZE", constants.DEFAULT_JERSEY_NUM_REGION_DETECTION_QUEUE_SIZE))
+JERSEY_NUM_REGION_DETECTION_BATCH_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_BATCH_SIZE", constants.DEFAULT_JERSEY_NUM_REGION_DETECTION_BATCH_SIZE))
+JERSEY_NUM_REGION_DETECTION_MODEL = optional_env_path("INFERENCE_JERSEY_NUM_REGION_DETECTION_MODEL", parent=MODELS_FOLDER)
+JERSEY_NUM_REGION_DETECTION_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MIN_CONFIDENCE", constants.DEFAULT_JERSEY_NUM_REGION_DETECTION_MIN_CONFIDENCE))
+JERSEY_NUM_REGION_DETECTION_MIN_WIDTH, JERSEY_NUM_REGION_DETECTION_MIN_HEIGHT = tuple(int(x) for x in os.getenv("INFERENCE_JERSEY_NUM_REGION_DETECTION_MIN_SIZE", constants.DEFAULT_JERSEY_NUM_REGION_DETECTION_MIN_SIZE).split(","))
+JERSEY_NUM_CLASS_QUEUE_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_CLASS_QUEUE_SIZE", constants.DEFAULT_JERSEY_NUM_CLASS_QUEUE_SIZE))
+JERSEY_NUM_CLASS_BATCH_SIZE = int(os.getenv("INFERENCE_JERSEY_NUM_CLASS_BATCH_SIZE", constants.DEFAULT_JERSEY_NUM_CLASS_BATCH_SIZE))
+JERSEY_NUM_CLASS_MIN_CLASS_RESULTS = int(os.getenv("INFERENCE_JERSEY_NUM_CLASS_MIN_CLASS_RESULTS", constants.DEFAULT_JERSEY_NUM_CLASS_MIN_CLASS_RESULTS))
+JERSEY_NUM_CLASS_MODEL = optional_env_path("INFERENCE_JERSEY_NUM_CLASS_MODEL", parent=MODELS_FOLDER)
+JERSEY_NUM_CLASS_DIGIT_10_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_CLASS_DIGIT_10_MIN_CONFIDENCE", constants.DEFAULT_JERSEY_NUM_CLASS_DIGIT_10_MIN_CONFIDENCE))
+JERSEY_NUM_CLASS_DIGIT_1_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_CLASS_DIGIT_1_MIN_CONFIDENCE", constants.DEFAULT_JERSEY_NUM_CLASS_DIGIT_1_MIN_CONFIDENCE))
+JERSEY_NUM_CLASS_DIGIT_LENGTH_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_CLASS_DIGIT_LENGTH_MIN_CONFIDENCE", constants.DEFAULT_JERSEY_NUM_CLASS_DIGIT_LENGTH_MIN_CONFIDENCE))
+JERSEY_NUM_CLASS_MIN_CONFIDENCE = float(os.getenv("INFERENCE_JERSEY_NUM_CLASS_MIN_CONFIDENCE", constants.DEFAULT_JERSEY_NUM_CLASS_MIN_CONFIDENCE))
+PROCESS_DETECTIONS_QUEUE_SIZE = int(os.getenv("INFERENCE_PROCESS_DETECTIONS_QUEUE_SIZE", constants.DEFAULT_PROCESS_DETECTIONS_QUEUE_SIZE))
 
 if not( 0 < SCENE_CLASS_OVERLAP < SCENE_CLASS_SEQUENCE_LENGTH):
   raise ValueError(f"'INFERENCE_SCENE_CLASS_OVERLAP' must be greather than 0 and less than {SCENE_CLASS_SEQUENCE_LENGTH}")
@@ -434,7 +408,7 @@ PERSON_OTHER_COLOR = (128, 0, 128)
 
 TEAM_CLASSES = list(PremierLeagueTeamClass)
 FEATURES = Features(
-  use_agent = AGENT_OLLAMA_HOST is not None
+  use_agent = bool(AGENT_OLLAMA_HOST and AGENT_OLLAMA_HOST.strip())
 )
 
 proxy: str = None
@@ -490,18 +464,26 @@ model_paths = {
   ModelType.JERSEY_NUM_CLASS: JERSEY_NUM_CLASS_MODEL,
 }
 
-MODEL_THRESHOLDS = ensure_models(model_paths)
+model_paths, model_thresholds = ensure_models(model_paths, models_folder=MODELS_FOLDER)
 
-SCENE_CLASS_SCENE_THRESHOLDS = MODEL_THRESHOLDS[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_SCENE] if SCENE_CLASS_SCENE_THRESHOLDS is None else SCENE_CLASS_SCENE_THRESHOLDS
-SCENE_CLASS_CUT_THRESHOLDS = MODEL_THRESHOLDS[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_CUT] if SCENE_CLASS_CUT_THRESHOLDS is None else SCENE_CLASS_CUT_THRESHOLDS
-EVENT_CLASS_REPLAY_THRESHOLD = MODEL_THRESHOLDS[ModelType.EVENT_CLASS][EVENT_CLASS_OUTPUT_REPLAY] if EVENT_CLASS_REPLAY_THRESHOLD is None else EVENT_CLASS_REPLAY_THRESHOLD
-EVENT_CLASS_SCORING_THRESHOLD = MODEL_THRESHOLDS[ModelType.EVENT_CLASS][EVENT_CLASS_OUTPUT_SCORING] if EVENT_CLASS_SCORING_THRESHOLD is None else EVENT_CLASS_SCORING_THRESHOLD
-PERSON_CLASS_TYPE_THRESHOLDS = MODEL_THRESHOLDS[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_TYPE] if PERSON_CLASS_TYPE_THRESHOLDS is None else PERSON_CLASS_TYPE_THRESHOLDS
-PERSON_CLASS_SIDE_THRESHOLDS = MODEL_THRESHOLDS[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_SIDE] if PERSON_CLASS_SIDE_THRESHOLDS is None else PERSON_CLASS_SIDE_THRESHOLDS
-PERSON_CLASS_JERSEY_NUM_VISIBLE_THRESHOLD = MODEL_THRESHOLDS[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE] if PERSON_CLASS_JERSEY_NUM_VISIBLE_THRESHOLD is None else PERSON_CLASS_JERSEY_NUM_VISIBLE_THRESHOLD
-JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS = MODEL_THRESHOLDS[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_10] if JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS is None else JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS
-JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS = MODEL_THRESHOLDS[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_1] if JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS is None else JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS
-JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS = MODEL_THRESHOLDS[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH] if JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS is None else JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS
+SCENE_CLASS_MODEL = model_paths[ModelType.SCENE_CLASS]
+EVENT_CLASS_MODEL = model_paths[ModelType.EVENT_CLASS]
+PERSON_DETECTION_MODEL = model_paths[ModelType.PERSON_DETECTION]
+PERSON_TRACK_REID_MODEL = model_paths[ModelType.PERSON_TRACK]
+PERSON_CLASS_MODEL = model_paths[ModelType.PERSON_CLASS]
+JERSEY_NUM_REGION_DETECTION_MODEL = model_paths[ModelType.JERSEY_NUM_REGION_DETECTION]
+JERSEY_NUM_CLASS_MODEL = model_paths[ModelType.JERSEY_NUM_CLASS]
+
+SCENE_CLASS_SCENE_THRESHOLDS = model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_SCENE]
+SCENE_CLASS_CUT_THRESHOLDS = model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_CUT]
+EVENT_CLASS_REPLAY_THRESHOLD = model_thresholds[ModelType.EVENT_CLASS][EVENT_CLASS_OUTPUT_REPLAY]
+EVENT_CLASS_SCORING_THRESHOLD = model_thresholds[ModelType.EVENT_CLASS][EVENT_CLASS_OUTPUT_SCORING]
+PERSON_CLASS_TYPE_THRESHOLDS = model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_TYPE]
+PERSON_CLASS_SIDE_THRESHOLDS = model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_SIDE]
+PERSON_CLASS_JERSEY_NUM_VISIBLE_THRESHOLD = model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE]
+JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS = model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_10]
+JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS = model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_1]
+JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS = model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH]
 
 models_lock = threading.Lock()
 person_detection_model: YoloDetector | None = None
@@ -582,6 +564,49 @@ if CLIENT_ADDRESS:
     allow_headers=["*"],
   )
 
+_error_logger: logging.Logger | None = None
+
+def _get_error_logger() -> logging.Logger:
+  global _error_logger
+  if _error_logger is not None:
+    return _error_logger
+
+  LOGS_FOLDER.mkdir(parents=True, exist_ok=True)
+  logger = logging.getLogger("sportsai_app.errors")
+  logger.setLevel(logging.ERROR)
+  logger.propagate = False
+
+  if not logger.handlers:
+    handler = RotatingFileHandler(
+      LOGS_FOLDER / "error.log",
+      maxBytes=5 * 1024 * 1024,
+      backupCount=3,
+      encoding="utf-8",
+    )
+    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+    logger.addHandler(handler)
+
+  _error_logger = logger
+  return logger
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+  tb = traceback.extract_tb(exc.__traceback__)
+  location = f" ({Path(tb[-1].filename).name}:{tb[-1].lineno} in {tb[-1].name})" if tb else ""
+  summary = escape_markup(f"{request.method} {request.url.path} -> {type(exc).__name__}: {exc}{location}")
+  add_log_entry(f"[red]{summary}[/red]")
+
+  client_host = request.client.host if request.client else "unknown"
+  _get_error_logger().error(
+    "Unhandled exception on %s %s (client=%s)",
+    request.method,
+    request.url,
+    client_host,
+    exc_info=(type(exc), exc, exc.__traceback__),
+  )
+
+  return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
+
 @app.get("/health")
 def get_health():
   return {"status": "ok", "version": __version__}
@@ -613,7 +638,7 @@ async def get_youtube_video_formats(url: str) -> list[YouTubeVideoFormat]:
     ]
 
 def is_video_size_supported(video_width: int, video_height: int):
-  for supported_width, supported_height in SUPPORTED_VIDEO_SIZES:
+  for supported_width, supported_height in constants.SUPPORTED_VIDEO_SIZES:
     if video_width == supported_width and video_height == supported_height:
       return True
 
@@ -647,6 +672,12 @@ async def analyse_video(
 ):
   if is_processing_video:
     raise HTTPException(status_code=409, detail="Video analysis is already running")
+
+  if video.is_file:
+    video_file = search_video_file(video.file_name)
+
+    if video_file is None:
+      raise HTTPException(status_code=404, detail="Video file does not exist")
   
   await process_video(video, is_adaptive)
 
@@ -812,7 +843,7 @@ async def process_video(video: Video, is_adaptive: bool):
 
   extractor_thread = threading.Thread(
     target=extract_images_worker,
-    args=(video, video_detections_file_path,),
+    args=(video,),
     daemon=True,
     name="extract_images_worker"
   )
@@ -911,7 +942,7 @@ async def process_video(video: Video, is_adaptive: bool):
 
   analysis_cleanup_thread.start()
 
-def extract_images_worker(video: Video, video_detections_file_path: Path):
+def extract_images_worker(video: Video):
   global extract_video_frame_id_increment
   global classify_scenes_next_frame_id
   global classify_scenes_frame_id_increment

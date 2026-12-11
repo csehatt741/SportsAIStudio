@@ -1,0 +1,32 @@
+appId: com.sportsaistudio.launcher
+productName: SportsAI Studio Launcher
+npmRebuild: false
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - "out/**"
+  - "package.json"
+asarUnpack:
+  - "node_modules/node-pty/**"
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter:
+      - "uv.exe"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: "SportsAIStudio-Launcher-Setup-${version}.${ext}"
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SportsAI Studio
+publish:
+  provider: generic
+  url: https://github.com/csehatt741/SportsAIStudio/releases/latest/download/

@@ -3,8 +3,8 @@ import tensorrt as trt
 from pathlib import Path
 from rich import print
 
-from sportsai_core.manifest import ModelType, load_manifest
-from sportsai_core.models.person_track_model import PERSON_TRACK_IMAGE_SIZE
+from sportsai_model.manifest import ModelType, load_manifest
+from sportsai_model.models.person_track_model import PERSON_TRACK_IMAGE_SIZE
 
 def export_model_to_tensorrt(onnx_path: Path, batch_size: int, opt_batch_size: int, fp16: bool, verbose: bool):
   log_level = trt.Logger.VERBOSE if verbose else trt.Logger.INFO
