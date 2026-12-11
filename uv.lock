@@ -1135,7 +1135,7 @@ dependencies = [
     { name = "python-dotenv", marker = "sys_platform == 'win32'" },
     { name = "requests", marker = "sys_platform == 'win32'" },
     { name = "rich", marker = "sys_platform == 'win32'" },
-    { name = "sportsai-core", marker = "sys_platform == 'win32'" },
+    { name = "sportsai-model", marker = "sys_platform == 'win32'" },
     { name = "tensorflow", marker = "sys_platform == 'win32'" },
     { name = "torch", marker = "sys_platform == 'win32'" },
     { name = "torchvision", marker = "sys_platform == 'win32'" },
@@ -1165,7 +1165,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = "==1.2.3" },
     { name = "requests", specifier = "==2.34.2" },
     { name = "rich", specifier = "==15.0.0" },
-    { name = "sportsai-core", url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl" },
+    { name = "sportsai-model", url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_model-0.1-py3-none-any.whl" },
     { name = "tensorflow", specifier = "==2.20.0" },
     { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = "==10.16.1.11" },
     { name = "torch", specifier = "==2.10.0", index = "https://download.pytorch.org/whl/cu128" },
@@ -1182,7 +1182,7 @@ version = "0.1.0"
 source = { editable = "app/cli" }
 dependencies = [
     { name = "rich", marker = "sys_platform == 'win32'" },
-    { name = "sportsai-core", marker = "sys_platform == 'win32'" },
+    { name = "sportsai-model", marker = "sys_platform == 'win32'" },
 ]
 
 [package.optional-dependencies]
@@ -1193,21 +1193,21 @@ tensorrt = [
 [package.metadata]
 requires-dist = [
     { name = "rich", specifier = "==15.0.0" },
-    { name = "sportsai-core", url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl" },
+    { name = "sportsai-model", url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_model-0.1-py3-none-any.whl" },
     { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = "==10.16.1.11" },
 ]
 provides-extras = ["tensorrt"]
 
 [[package]]
-name = "sportsai-core"
+name = "sportsai-model"
 version = "0.1"
-source = { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl" }
+source = { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_model-0.1-py3-none-any.whl" }
 dependencies = [
     { name = "numpy", marker = "sys_platform == 'win32'" },
     { name = "opencv-python", marker = "sys_platform == 'win32'" },
 ]
 wheels = [
-    { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl", hash = "sha256:c42848202e1a354c655298d4c96a77b2a02f3e4e3da3c943f838a08a51b1dad7" },
+    { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_model-0.1-py3-none-any.whl", hash = "sha256:bad48e0b281f3f7117a61acd2cbc8fe5be826fec69c13d04422e3aa7598f5b0d" },
 ]
 
 [package.metadata]

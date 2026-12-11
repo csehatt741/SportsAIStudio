@@ -10,7 +10,14 @@ Push-Location app/frontend
 pnpm install --frozen-lockfile
 $code = $LASTEXITCODE
 Pop-Location
-if ($code -ne 0) { throw 'pnpm install failed' }
+if ($code -ne 0) { throw 'Frontend pnpm install failed' }
+
+Write-Host '==> Launcher: pnpm install' -ForegroundColor Cyan
+Push-Location app/launcher
+pnpm install --frozen-lockfile
+$code = $LASTEXITCODE
+Pop-Location
+if ($code -ne 0) { throw 'Launcher pnpm install failed' }
 
 Write-Host '==> Backend: uv sync' -ForegroundColor Cyan
 if (-not (Test-Path .venv)) {

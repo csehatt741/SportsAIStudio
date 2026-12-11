@@ -230,19 +230,19 @@ def main_module(monkeypatch):
   for k, v in env_vars.items():
     monkeypatch.setenv(k, v)
 
-  from sportsai_core.manifest import ModelType
-  from sportsai_core.models.event_class_model import EVENT_CLASS_OUTPUT_REPLAY, EVENT_CLASS_OUTPUT_SCORING
-  from sportsai_core.models.jersey_num_class_model import (
+  from sportsai_model.manifest import ModelType
+  from sportsai_model.models.event_class_model import EVENT_CLASS_OUTPUT_REPLAY, EVENT_CLASS_OUTPUT_SCORING
+  from sportsai_model.models.jersey_num_class_model import (
     JERSEY_NUM_CLASS_OUTPUT_DIGIT_1,
     JERSEY_NUM_CLASS_OUTPUT_DIGIT_10,
     JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH,
   )
-  from sportsai_core.models.person_class_model import (
+  from sportsai_model.models.person_class_model import (
     PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE,
     PERSON_CLASS_OUTPUT_SIDE,
     PERSON_CLASS_OUTPUT_TYPE,
   )
-  from sportsai_core.models.scene_class_model import SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE
+  from sportsai_model.models.scene_class_model import SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE
 
   fake_thresholds = {
     ModelType.SCENE_CLASS: {

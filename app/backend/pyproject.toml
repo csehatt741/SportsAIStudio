@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "FastAPI inference backend for the SportsAI Studio app."
 requires-python = "==3.12.*"
 dependencies = [
-    "sportsai-core",
+    "sportsai-model",
     "av==17.0.0",
     "cachetools==7.1.1",
     "fastapi[standard]==0.135.1",
@@ -39,7 +39,7 @@ sportsai-app = "sportsai_app.server:main"
 entrypoint = "sportsai_app.main:app"
 
 [tool.uv.sources]
-sportsai-core = { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_core-0.1-py3-none-any.whl" }
+sportsai-model = { url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_model-0.1-py3-none-any.whl" }
 
 [build-system]
 requires = ["uv_build>=0.8.2,<0.9"]

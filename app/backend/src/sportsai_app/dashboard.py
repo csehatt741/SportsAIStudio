@@ -50,7 +50,7 @@ def create_dashboard():
   )
 
   layout["right"].split_column(
-    Layout(name="params", size=4),
+    Layout(name="params", size=3),
     Layout(name="queues"),
   )
 

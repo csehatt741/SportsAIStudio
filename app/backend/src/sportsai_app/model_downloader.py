@@ -9,7 +9,7 @@ from pathlib import Path
 from rich import print
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TimeRemainingColumn, TransferSpeedColumn
 
-from sportsai_core.manifest import ModelType, hash_model_file, load_manifest
+from sportsai_model.manifest import ModelType, hash_model_file, load_manifest
 
 type HeadThresholds = list[float] | float
 type ModelThresholds = dict[ModelType, dict[str, HeadThresholds]]
@@ -17,7 +17,7 @@ type ModelThresholds = dict[ModelType, dict[str, HeadThresholds]]
 REQUEST_TIMEOUT = 30
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 
-def ensure_models(model_paths: dict[ModelType, Path]) -> ModelThresholds:
+def ensure_models(model_paths: dict[ModelType, Path], models_folder: Path) -> ModelThresholds:
   manifest = load_manifest()
 
   manifest_repository = str(manifest["repository"])
@@ -39,6 +39,11 @@ def ensure_models(model_paths: dict[ModelType, Path]) -> ModelThresholds:
     if manifest_thresholds is not None:
       model_thresholds[model_type] = manifest_thresholds
 
+    if model_path is None:
+      model_path = models_folder / manifest_file
+
+      model_paths[model_type] = model_path
+    
     if model_path.name != manifest_file:
       if not model_path.is_file():
         errors.append(f"Custom model for {model_type} not found: {model_path}")
@@ -62,7 +67,7 @@ def ensure_models(model_paths: dict[ModelType, Path]) -> ModelThresholds:
   if errors:
     raise RuntimeError("Model setup failed:\n" + "\n".join(f"  - {error}" for error in errors))
 
-  return model_thresholds
+  return model_paths, model_thresholds
 
 def _is_model_file_exists_and_valid(model_path: Path, size: int, sha256: str) -> bool:
   if not model_path.is_file() or model_path.stat().st_size != size:
