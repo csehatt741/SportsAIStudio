@@ -12,6 +12,7 @@
     "package": "pnpm build && electron-builder --win nsis"
   },
   "dependencies": {
+    "@chakra-ui/react": "^3.38.0",
     "electron-updater": "^6.6.2",
     "node-pty": "^1.0.0"
   },

@@ -14,6 +14,10 @@ const launcherApi: LauncherBridgeApi = {
   rollbackApp: () => ipcRenderer.invoke(IPC.ROLLBACK_APP),
   downloadLauncherUpdate: () => ipcRenderer.invoke(IPC.DOWNLOAD_LAUNCHER_UPDATE),
   installLauncherUpdate: () => ipcRenderer.invoke(IPC.INSTALL_LAUNCHER_UPDATE),
+  checkModels: (force?: boolean) => ipcRenderer.invoke(IPC.CHECK_MODELS, force),
+  ensureModels: (modelKeys?: string[]) => ipcRenderer.invoke(IPC.ENSURE_MODELS, modelKeys),
+  cancelModelsDownload: () => ipcRenderer.invoke(IPC.CANCEL_MODELS_DOWNLOAD),
+  openModelsDir: () => ipcRenderer.invoke(IPC.OPEN_MODELS_DIR),
   resizeTerminal: (cols: number, rows: number) => ipcRenderer.send(IPC.TERMINAL_RESIZE, cols, rows),
   sendTerminalInput: (data: string) => ipcRenderer.send(IPC.TERMINAL_INPUT, data),
   onStateChange: (callback: (state: LauncherState) => void) => {

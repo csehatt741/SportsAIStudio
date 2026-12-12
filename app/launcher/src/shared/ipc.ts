@@ -17,10 +17,43 @@ export interface LauncherUpdateInfo {
 }
 
 export interface UpdateProgress {
-  target: "app" | "launcher";
+  target: "app" | "launcher" | "models";
   stage: "checking" | "downloading" | "verifying" | "installing" | "ready" | "error";
   percent: number | null;
   message: string;
+}
+
+export type ModelStatus =
+  | "valid"
+  | "missing"
+  | "invalid"
+  | "downloading"
+  | "verifying"
+  | "custom-ok"
+  | "custom-missing"
+  | "error";
+
+export interface ModelItemState {
+  key: string;
+  label: string;
+  fileName: string;
+  resolvedPath: string;
+  expectedSize: number | null;
+  downloadedBytes: number | null;
+  percent: number | null;
+  isCustom: boolean;
+  status: ModelStatus;
+  errorMessage: string | null;
+}
+
+export interface ModelsState {
+  manifestVersion: string | null;
+  manifestTag: string | null;
+  modelsDir: string | null;
+  checking: boolean;
+  downloading: boolean;
+  models: ModelItemState[];
+  errorMessage: string | null;
 }
 
 export interface LauncherState {
@@ -34,6 +67,7 @@ export interface LauncherState {
   availableAppUpdate: AppUpdateInfo | null;
   availableLauncherUpdate: LauncherUpdateInfo | null;
   progress: UpdateProgress | null;
+  models: ModelsState;
 }
 
 export const IPC = {
@@ -49,6 +83,10 @@ export const IPC = {
   ROLLBACK_APP: "launcher:rollback-app",
   DOWNLOAD_LAUNCHER_UPDATE: "launcher:download-launcher-update",
   INSTALL_LAUNCHER_UPDATE: "launcher:install-launcher-update",
+  CHECK_MODELS: "launcher:check-models",
+  ENSURE_MODELS: "launcher:ensure-models",
+  CANCEL_MODELS_DOWNLOAD: "launcher:cancel-models-download",
+  OPEN_MODELS_DIR: "launcher:open-models-dir",
   TERMINAL_RESIZE: "launcher:terminal-resize",
   TERMINAL_INPUT: "launcher:terminal-input",
   EVENT_STATE: "launcher:event-state",
@@ -68,6 +106,10 @@ export interface LauncherBridgeApi {
   rollbackApp: () => Promise<void>;
   downloadLauncherUpdate: () => Promise<void>;
   installLauncherUpdate: () => Promise<void>;
+  checkModels: (force?: boolean) => Promise<void>;
+  ensureModels: (modelKeys?: string[]) => Promise<void>;
+  cancelModelsDownload: () => Promise<void>;
+  openModelsDir: () => Promise<void>;
   resizeTerminal: (cols: number, rows: number) => void;
   sendTerminalInput: (data: string) => void;
   onStateChange: (callback: (state: LauncherState) => void) => () => void;

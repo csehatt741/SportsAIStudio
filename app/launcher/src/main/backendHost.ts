@@ -95,7 +95,7 @@ export class BackendHost {
     }
   }
 
-  async start(openBrowserOnReady = true): Promise<void> {
+  async start(openBrowserOnReady = true, extraEnvOverrides?: Record<string, string>): Promise<void> {
     if (this.ptyProcess) {
       return;
     }
@@ -117,7 +117,7 @@ export class BackendHost {
         env[k] = v;
       }
     }
-    Object.assign(env, launchSpec.extraEnv);
+    Object.assign(env, launchSpec.extraEnv, extraEnvOverrides);
     env.FORCE_COLOR = "1";
     env.PYTHONUTF8 = "1";
     env.TERM = "xterm-256color";
