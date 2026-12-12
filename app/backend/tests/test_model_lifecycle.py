@@ -1,7 +1,6 @@
 import sys
 import threading
 import types
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -267,7 +266,7 @@ def main_module(monkeypatch):
 
   sys.modules.pop("sportsai_app.main", None)
 
-  with patch("sportsai_app.model_downloader.ensure_models", return_value=fake_thresholds):
+  with patch("sportsai_app.model_resolver.resolve_models", return_value=fake_thresholds):
     import sportsai_app.main as main_mod
 
   yield main_mod
@@ -434,3 +433,43 @@ def test_stop_video_analysis_waits_for_cleanup(main_module):
 
   assert not main_module.is_processing_video
   assert not main_module.video_analysis_stop_event.is_set()
+
+
+def test_resolve_models_returns_thresholds_when_all_files_exist(tmp_path):
+  from sportsai_app.model_resolver import resolve_models
+  from sportsai_model.manifest import ModelType
+
+  model_paths = {}
+  for model_type in ModelType:
+    p = tmp_path / f"{model_type.value}.onnx"
+    p.write_bytes(b"stub")
+    model_paths[model_type] = p
+
+  thresholds = resolve_models(model_paths)
+
+  assert ModelType.SCENE_CLASS in thresholds
+  assert ModelType.EVENT_CLASS in thresholds
+  assert ModelType.PERSON_CLASS in thresholds
+  assert ModelType.JERSEY_NUM_CLASS in thresholds
+  assert ModelType.PERSON_DETECTION not in thresholds
+
+
+def test_resolve_models_raises_when_path_unset_or_missing(tmp_path):
+  from sportsai_app.model_resolver import resolve_models
+  from sportsai_model.manifest import ModelType
+
+  model_paths = {}
+  for model_type in ModelType:
+    p = tmp_path / f"{model_type.value}.onnx"
+    p.write_bytes(b"stub")
+    model_paths[model_type] = p
+
+  model_paths[ModelType.SCENE_CLASS] = None
+  model_paths[ModelType.EVENT_CLASS] = tmp_path / "missing.onnx"
+
+  with pytest.raises(RuntimeError, match="Model setup failed") as exc_info:
+    resolve_models(model_paths)
+
+  msg = str(exc_info.value)
+  assert "is not configured" in msg
+  assert "missing.onnx" in msg

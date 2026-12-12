@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import type { LauncherBridgeApi } from "@shared/ipc";
 
 declare global {

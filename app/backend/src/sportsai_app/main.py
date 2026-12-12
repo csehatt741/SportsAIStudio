@@ -52,7 +52,7 @@ from sportsai_app.types import Detection, FrameInfo, FramesPageInfo, HeaderInfo,
 from sportsai_app.inference.inference_model import InferenceModel
 from sportsai_app.inference.inference_model_factory import create_inference_model
 from sportsai_app.inference.yolo_detector import YoloDetector
-from sportsai_app.model_downloader import ensure_models
+from sportsai_app.model_resolver import resolve_models
 from sportsai_model.manifest import ModelType
 from sportsai_model.models.scene_class_model import SCENE_CLASS_INPUT_IMAGE, SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE, SCENE_CLASS_SAMPLE_FPS, SCENE_CLASS_SEQUENCE_LENGTH, TRANSITION_SCENE_CUT_CLASSES, SceneClass, SceneCutClass, preprocess_scene_class_images
 from sportsai_model.models.event_class_model import EVENT_CLASS_INPUT_IMAGE, EVENT_CLASS_OUTPUT_REPLAY, EVENT_CLASS_OUTPUT_SCORING, EVENT_CLASS_SAMPLE_FPS, EVENT_CLASS_SEQUENCE_LENGTH, preprocess_event_class_images
@@ -468,15 +468,7 @@ model_paths = {
   ModelType.JERSEY_NUM_CLASS: JERSEY_NUM_CLASS_MODEL,
 }
 
-model_paths, model_thresholds = ensure_models(model_paths, models_folder=MODELS_FOLDER)
-
-SCENE_CLASS_MODEL = model_paths[ModelType.SCENE_CLASS]
-EVENT_CLASS_MODEL = model_paths[ModelType.EVENT_CLASS]
-PERSON_DETECTION_MODEL = model_paths[ModelType.PERSON_DETECTION]
-PERSON_TRACK_REID_MODEL = model_paths[ModelType.PERSON_TRACK]
-PERSON_CLASS_MODEL = model_paths[ModelType.PERSON_CLASS]
-JERSEY_NUM_REGION_DETECTION_MODEL = model_paths[ModelType.JERSEY_NUM_REGION_DETECTION]
-JERSEY_NUM_CLASS_MODEL = model_paths[ModelType.JERSEY_NUM_CLASS]
+model_thresholds = resolve_models(model_paths)
 
 SCENE_CLASS_SCENE_THRESHOLDS = model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_SCENE]
 SCENE_CLASS_CUT_THRESHOLDS = model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_CUT]

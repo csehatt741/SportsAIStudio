@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, ipcMain, shell } from "electron";
 import {
@@ -6,11 +7,13 @@ import {
   type BackendStatus,
   type LauncherState,
   type LauncherUpdateInfo,
+  type ModelsState,
   type UpdateProgress,
 } from "@shared/ipc";
 import { AppUpdater, isAppVersionInstalled, readCurrentAppPointer } from "./appUpdater";
 import { BackendHost } from "./backendHost";
 import { LauncherUpdater } from "./launcherUpdater";
+import { createInitialModelsState, ModelManager } from "./modelManager";
 import {
   ensureDefaultAppEnv,
   ensureLauncherDirectories,
@@ -38,6 +41,7 @@ let state: LauncherState = {
   availableAppUpdate: null,
   availableLauncherUpdate: null,
   progress: null,
+  models: createInitialModelsState(),
 };
 
 function broadcastState(): void {
@@ -89,6 +93,31 @@ const launcherUpdater = new LauncherUpdater(
   emitTerminalData,
 );
 
+const modelManager = new ModelManager(
+  paths,
+  devBackendMode,
+  () => backendHost.getActiveEnvFile(),
+  (models: ModelsState) => updateState({ models }),
+  (progress: UpdateProgress | null) => updateState({ progress }),
+  emitTerminalData,
+);
+
+async function ensureModelsAndStartBackend(openBrowserOnReady: boolean): Promise<void> {
+  updateState({ errorMessage: null });
+  const ready = await modelManager.ensureModels();
+  if (!ready) {
+    // Download was cancelled by user
+    updateState({ status: "stopped", errorMessage: null });
+    return;
+  }
+
+  if (state.progress?.target === "models") {
+    updateState({ progress: null });
+  }
+
+  await backendHost.start(openBrowserOnReady, modelManager.getResolvedModelEnv());
+}
+
 async function checkAllUpdates(): Promise<void> {
   try {
     const [appUpdate, launcherUpdate] = await Promise.allSettled([
@@ -124,7 +153,7 @@ async function applyAppUpdateAndRestart(): Promise<void> {
     await appUpdater.installLatest();
     refreshInstalledVersions();
     updateState({ availableAppUpdate: null, status: "stopped", progress: null });
-    await backendHost.start(true);
+    await ensureModelsAndStartBackend(true);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     updateState({
@@ -152,7 +181,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.START_BACKEND, async () => {
     try {
-      await backendHost.start(true);
+      await ensureModelsAndStartBackend(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       updateState({ status: "error", errorMessage: message });
@@ -166,7 +195,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC.RESTART_BACKEND, async () => {
     await backendHost.stop();
     try {
-      await backendHost.start(false);
+      await ensureModelsAndStartBackend(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       updateState({ status: "error", errorMessage: message });
@@ -201,7 +230,7 @@ function registerIpcHandlers(): void {
     try {
       appUpdater.rollback();
       refreshInstalledVersions();
-      await backendHost.start(true);
+      await ensureModelsAndStartBackend(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       updateState({ status: "error", errorMessage: message });
@@ -215,6 +244,37 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC.INSTALL_LAUNCHER_UPDATE, async () => {
     await backendHost.stop();
     launcherUpdater.quitAndInstall();
+  });
+
+  ipcMain.handle(IPC.CHECK_MODELS, async (_event, force?: boolean) => {
+    try {
+      await modelManager.inspectModels({ force: Boolean(force) });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      emitTerminalData(`\r\n\x1b[31m[Models] Verification failed: ${message}\x1b[0m\r\n`);
+    }
+  });
+
+  ipcMain.handle(IPC.ENSURE_MODELS, async (_event, modelKeys?: string[]) => {
+    try {
+      const ok = await modelManager.ensureModels(modelKeys);
+      if (ok && state.progress?.target === "models") {
+        updateState({ progress: null });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      emitTerminalData(`\r\n\x1b[31m[Models] ${message}\x1b[0m\r\n`);
+    }
+  });
+
+  ipcMain.handle(IPC.CANCEL_MODELS_DOWNLOAD, async () => {
+    await modelManager.cancelDownload();
+  });
+
+  ipcMain.handle(IPC.OPEN_MODELS_DIR, async () => {
+    const dir = modelManager.getResolvedModelsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
   });
 
   ipcMain.on(IPC.TERMINAL_RESIZE, (_event, cols: number, rows: number) => {
@@ -263,7 +323,7 @@ async function bootstrapOnStartup(): Promise<void> {
 
   if (devBackendMode || state.appVersion) {
     try {
-      await backendHost.start(true);
+      await ensureModelsAndStartBackend(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       updateState({ status: "error", errorMessage: message });
@@ -293,6 +353,7 @@ app.whenReady().then(() => {
 
 app.on("before-quit", (event) => {
   if (isQuitting) return;
+  void modelManager.cancelDownload();
   if (backendHost.getStatus() === "running" || backendHost.getStatus() === "starting") {
     event.preventDefault();
     isQuitting = true;
