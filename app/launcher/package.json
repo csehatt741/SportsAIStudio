@@ -6,7 +6,7 @@
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",
-    "dev:local": "cross-env LAUNCHER_DEV_BACKEND=1 electron-vite dev",
+    "dev:local": "pnpm --dir ../frontend build && cross-env LAUNCHER_DEV_BACKEND=1 electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "package": "pnpm build && electron-builder --win nsis"

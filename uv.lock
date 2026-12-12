@@ -693,7 +693,7 @@ wheels = [
 
 [[package]]
 name = "onnxruntime-gpu"
-version = "1.26.0"
+version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "flatbuffers", marker = "sys_platform == 'win32'" },
@@ -702,7 +702,7 @@ dependencies = [
     { name = "protobuf", marker = "sys_platform == 'win32'" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/e4/9b378a5466ea0bed65e5beb8e09254973c580a6522810a38afbcc45e5105/onnxruntime_gpu-1.26.0-cp312-cp312-win_amd64.whl", hash = "sha256:5f49c44689894650990e4c8a857d2edafc276fbd79bba57ceb224bd18d25d491", size = 226548963, upload-time = "2026-05-08T19:09:34.925Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/3b/6ce3c2548db5f8f3e639373640fa7f7fcdbcbce7b754971c0b293ab105b5/onnxruntime_gpu-1.32.0-cp312-cp312-win_amd64.whl", hash = "sha256:d8bc5d7668872889d605c1e7253581e021db7dea41a142ad2ab78d6d96f3f289", size = 157765830, upload-time = "2026-11-13T10:08:52.526Z" },
 ]
 
 [[package]]
@@ -1136,7 +1136,6 @@ dependencies = [
     { name = "requests", marker = "sys_platform == 'win32'" },
     { name = "rich", marker = "sys_platform == 'win32'" },
     { name = "sportsai-model", marker = "sys_platform == 'win32'" },
-    { name = "tensorflow", marker = "sys_platform == 'win32'" },
     { name = "torch", marker = "sys_platform == 'win32'" },
     { name = "torchvision", marker = "sys_platform == 'win32'" },
     { name = "ultralytics", marker = "sys_platform == 'win32'" },
@@ -1157,7 +1156,7 @@ requires-dist = [
     { name = "lap", specifier = "==0.5.13" },
     { name = "numpy", specifier = "==2.5.2" },
     { name = "ollama", specifier = "==0.6.3" },
-    { name = "onnxruntime-gpu", specifier = "==1.26.0" },
+    { name = "onnxruntime-gpu", specifier = "==1.32.0" },
     { name = "opencv-python", specifier = "==4.13.0.92" },
     { name = "pathvalidate", specifier = "==3.3.1" },
     { name = "pydantic", specifier = "==2.13.4" },
@@ -1166,10 +1165,9 @@ requires-dist = [
     { name = "requests", specifier = "==2.34.2" },
     { name = "rich", specifier = "==15.0.0" },
     { name = "sportsai-model", url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_model-0.1-py3-none-any.whl" },
-    { name = "tensorflow", specifier = "==2.20.0" },
-    { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = "==10.16.1.11" },
-    { name = "torch", specifier = "==2.10.0", index = "https://download.pytorch.org/whl/cu128" },
-    { name = "torchvision", specifier = "==0.25.0", index = "https://download.pytorch.org/whl/cu128" },
+    { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = "==11.5.0.63" },
+    { name = "torch", specifier = "==2.14.1", index = "https://download.pytorch.org/whl/cu130" },
+    { name = "torchvision", specifier = "==0.29.1", index = "https://download.pytorch.org/whl/cu130" },
     { name = "ultralytics", specifier = "==8.4.126" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.42.0" },
     { name = "yt-dlp", extras = ["default"], specifier = "==2026.11.23" },
@@ -1183,6 +1181,7 @@ source = { editable = "app/cli" }
 dependencies = [
     { name = "rich", marker = "sys_platform == 'win32'" },
     { name = "sportsai-model", marker = "sys_platform == 'win32'" },
+    { name = "tensorflow", marker = "sys_platform == 'win32'" },
 ]
 
 [package.optional-dependencies]
@@ -1194,7 +1193,8 @@ tensorrt = [
 requires-dist = [
     { name = "rich", specifier = "==15.0.0" },
     { name = "sportsai-model", url = "https://github.com/csehatt741/SportsAIStudio/releases/download/models-v0.1/sportsai_model-0.1-py3-none-any.whl" },
-    { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = "==10.16.1.11" },
+    { name = "tensorflow", specifier = "==2.20.0" },
+    { name = "tensorrt", marker = "extra == 'tensorrt'", specifier = "==11.5.0.63" },
 ]
 provides-extras = ["tensorrt"]
 
@@ -1302,36 +1302,37 @@ wheels = [
 
 [[package]]
 name = "tensorrt"
-version = "10.16.1.11"
+version = "11.5.0.63"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "tensorrt-cu13", marker = "sys_platform == 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fc/ca/e50b15ccd364a5347a23d56f93479735510109b70caabbe91a47d493bba7/tensorrt-10.16.1.11.tar.gz", hash = "sha256:5c31ef98e1a1b53197acc600327d6b1e4abb503024119a2e66f21a5654ea3996", size = 16617, upload-time = "2026-04-07T19:37:13.586Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/43/38/6818ae05688e6136a2849972fa28253aee43d29026c617556f9ce45b87ef/tensorrt-11.5.0.63.tar.gz", hash = "sha256:291965245b3b283eb11eafcf43cab4ca5352d9a734e9cf91d4c17522d799967a", size = 16648, upload-time = "2026-11-17T20:32:48.343Z" }
 
 [[package]]
 name = "tensorrt-cu13"
-version = "10.16.1.11"
+version = "11.5.0.63"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "tensorrt-cu13-bindings", marker = "sys_platform == 'win32'" },
     { name = "tensorrt-cu13-libs", marker = "sys_platform == 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7c/9a/dfe6c293faa625457563c293d165f8948532d71b29a490e4f59773edf2aa/tensorrt_cu13-10.16.1.11.tar.gz", hash = "sha256:5d34203a92f38851b150c4eddd32b9b55c01fd40fc4d19bff83e8dfef1d8f69e", size = 17916, upload-time = "2026-04-07T19:37:15.536Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/22/c8/373256fa3e8722c34785895a7d3bfa750a1922adf4f47107d264281f9831/tensorrt_cu13-11.5.0.63.tar.gz", hash = "sha256:4c76804934c95650235d4d982d82a7778d5eac2b94455ab742c8bada9cfa252d", size = 17978, upload-time = "2026-11-17T20:34:40.794Z" }
 
 [[package]]
 name = "tensorrt-cu13-bindings"
-version = "10.16.1.11"
+version = "11.5.0.63"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e9/a8/dfda48ab992050f40d0b2da7a795f16db403f48ee89e6a526cbd00133445/tensorrt_cu13_bindings-10.16.1.11-cp312-none-win_amd64.whl", hash = "sha256:70ca2d73301ff427104d7986c26d5fa56f6a91578242d20e82b37c139be14ec0", size = 964883, upload-time = "2026-04-07T19:44:07.702Z" },
+    { url = "https://files.pythonhosted.org/packages/53/2f/5d72dfd0a59a1f8f44fe5707c7b241c79cafad1df6935ab28bbabbd0c783/tensorrt_cu13_bindings-11.5.0.63-cp312-none-win_amd64.whl", hash = "sha256:f33ec48e513dc3c68a075b109f50893c06968d42a615b6b05047345fda39ca0f", size = 900515, upload-time = "2026-11-17T19:46:23.353Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/cd/f8d18cb8709c1801c267fbee40e6d7ac6af7e2570a73e3e8e63b6af73d20/tensorrt_cu13_bindings-11.5.0.63-cp312-none-win_arm64.whl", hash = "sha256:47e2e72339fb5360388edde49d572fcb55695816e6f788f6f58c919a36fd0cc2", size = 837009, upload-time = "2026-11-17T19:46:48.274Z" },
 ]
 
 [[package]]
 name = "tensorrt-cu13-libs"
-version = "10.16.1.11"
+version = "11.5.0.63"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/67/25/085bcc297237bfea56fac62cca0439f2298f875b6a26de5ae0413671687d/tensorrt_cu13_libs-10.16.1.11.tar.gz", hash = "sha256:0e86cd02321b7258c2521495a7d8f0591852e6966ed7e43cfe33640c737495a3", size = 15737, upload-time = "2026-04-07T19:38:09.175Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/71/14/2e4d8a4b12eba823609b6fcfb5d2f7d4783798aa0b6a39029bb6fa5f22b3/tensorrt_cu13_libs-11.5.0.63.tar.gz", hash = "sha256:6d385462778b233d5a3fdbddd20fba37a0500d1a9aaa6ef06a17e7a40f715dfe", size = 15502, upload-time = "2026-11-17T19:44:07.791Z" }
 
 [[package]]
 name = "termcolor"
@@ -1344,8 +1345,8 @@ wheels = [
 
 [[package]]
 name = "torch"
-version = "2.10.0+cu128"
-source = { registry = "https://download.pytorch.org/whl/cu128" }
+version = "2.14.1+cu130"
+source = { registry = "https://download.pytorch.org/whl/cu130" }
 dependencies = [
     { name = "filelock", marker = "sys_platform == 'win32'" },
     { name = "fsspec", marker = "sys_platform == 'win32'" },
@@ -1356,20 +1357,20 @@ dependencies = [
     { name = "typing-extensions", marker = "sys_platform == 'win32'" },
 ]
 wheels = [
-    { url = "https://download-r2.pytorch.org/whl/cu128/torch-2.10.0%2Bcu128-cp312-cp312-win_amd64.whl", hash = "sha256:fbde8f6a9ec8c76979a0d14df21c10b9e5cab6f0d106a73ca73e2179bc597cae", upload-time = "2026-01-21T15:22:17Z" },
+    { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.1%2Bcu130-cp312-cp312-win_amd64.whl", hash = "sha256:0a09031e93632d14ef49553acd6211ece3ae9cdc0969a369b8c24e3cc4d15be9", upload-time = "2026-09-30T20:25:17Z" },
 ]
 
 [[package]]
 name = "torchvision"
-version = "0.25.0+cu128"
-source = { registry = "https://download.pytorch.org/whl/cu128" }
+version = "0.29.1+cu130"
+source = { registry = "https://download.pytorch.org/whl/cu130" }
 dependencies = [
     { name = "numpy", marker = "sys_platform == 'win32'" },
     { name = "pillow", marker = "sys_platform == 'win32'" },
     { name = "torch", marker = "sys_platform == 'win32'" },
 ]
 wheels = [
-    { url = "https://download-r2.pytorch.org/whl/cu128/torchvision-0.25.0%2Bcu128-cp312-cp312-win_amd64.whl", hash = "sha256:068e519838b4a8b32a09521244b170edd8c2ac9eeb6538b7bf492cd70e57ebf5", upload-time = "2026-01-21T22:32:25Z" },
+    { url = "https://download-r2.pytorch.org/whl/cu130/torchvision-0.29.1%2Bcu130-cp312-cp312-win_amd64.whl", hash = "sha256:14d3195e5e657fef46d08de0d3470da03a983fa383d8aa279e36e47e95d991c6", upload-time = "2026-09-30T15:46:27Z" },
 ]
 
 [[package]]

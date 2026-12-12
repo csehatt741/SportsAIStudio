@@ -6,7 +6,7 @@
 
 <div align="center">
 
-[![Download for Windows: EXE installer, Windows x64](.github/readme/download-windows.svg)](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe)
+[![Download for Windows: EXE installer, Windows x64, NVIDIA](.github/readme/download-windows.svg)](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe)
 
 </div>
 
@@ -80,7 +80,7 @@ SportsAIStudio/
 
 ## Installation (Windows)
 
-1. Download [**SportsAIStudio-Launcher-Setup.exe**](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe) (Windows x64) and run the installer.
+1. Download [**SportsAIStudio-Launcher-Setup.exe**](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe) (Windows x64, NVIDIA) and run the installer.
    > **Note:** The prototype installer is currently unsigned, so Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to proceed.
 2. Launch **SportsAI Studio**. On first run, the launcher installs the latest `app-v*` release using its bundled `uv` runtime, starts FastAPI, and opens the web app in your default browser.
 3. Optional: click **Config** in the launcher to customize settings (such as `VIDEO_PATH`, `COOKIE_FILE`, or `AGENT_OLLAMA_HOST`), then click **Restart**.
@@ -93,7 +93,7 @@ Runtime files are stored under `%LOCALAPPDATA%\SportsAIStudio\` (`app/`, `data/m
 
 ### Prerequisites
 
-- **OS:** Windows (configured for `win32` with CUDA 12.8 PyTorch wheels)
+- **OS:** Windows (configured for `win32` with CUDA 13.0 PyTorch wheels)
 - **Python:** 3.12 (managed via [`uv`](https://docs.astral.sh/uv/))
 - **Node.js (22+) & pnpm:** For building and running the frontend and launcher
 - **Ollama (optional):** Running locally if you want to use the conversational agent
@@ -123,17 +123,11 @@ Copy-Item app\backend\.env.example app\backend\.env
 
 **Option A — Via the Electron Launcher (production-like flow):**
 
-1. Build the frontend once so FastAPI can serve it:
+Start the launcher against your local workspace backend (automatically builds `app/frontend` so FastAPI can serve it):
 
-   ```powershell
-   Push-Location app/frontend; pnpm build; Pop-Location
-   ```
-
-2. Start the launcher against your local workspace backend:
-
-   ```powershell
-   Push-Location app/launcher; pnpm dev:local; Pop-Location
-   ```
+```powershell
+Push-Location app/launcher; pnpm dev:local; Pop-Location
+```
 
 **Option B — Backend + Vite dev server separately (with HMR):**
 
