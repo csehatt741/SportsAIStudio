@@ -11,7 +11,7 @@ dependencies = [
     "lap==0.5.13",                # ultralytics tracker (auto-installed at runtime otherwise)
     "numpy==2.5.2",
     "ollama==0.6.3",
-    "onnxruntime-gpu==1.26.0",
+    "onnxruntime-gpu==1.32.0",
     "opencv-python==4.13.0.92",
     "pathvalidate==3.3.1",
     "pydantic==2.13.4",
@@ -19,9 +19,8 @@ dependencies = [
     "python-dotenv==1.2.3",
     "requests==2.34.2",
     "rich==15.0.0",
-    "tensorflow==2.20.0",
-    "torch==2.10.0",
-    "torchvision==0.25.0",
+    "torch==2.14.1",
+    "torchvision==0.29.1",
     "ultralytics==8.4.126",
     "uvicorn[standard]==0.42.0",
     "yt-dlp[default]==2026.11.23",
@@ -29,7 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 tensorrt = [
-    "tensorrt==10.16.1.11",
+    "tensorrt==11.5.0.63",
 ]
 
 [project.scripts]
