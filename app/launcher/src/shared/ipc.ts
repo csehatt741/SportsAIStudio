@@ -17,8 +17,8 @@ export interface LauncherUpdateInfo {
 }
 
 export interface UpdateProgress {
-  target: "app" | "launcher" | "models";
-  stage: "checking" | "downloading" | "verifying" | "installing" | "ready" | "error";
+  target: "app" | "launcher" | "models" | "tensorrt";
+  stage: "checking" | "downloading" | "verifying" | "installing" | "exporting" | "ready" | "error";
   percent: number | null;
   message: string;
 }
@@ -33,6 +33,38 @@ export type ModelStatus =
   | "custom-missing"
   | "error";
 
+export type ModelRuntime = "onnx" | "tensorrt";
+export type ActiveModelRuntime = "onnx" | "tensorrt" | "custom";
+
+export type TensorRtEngineStatus = "none" | "queued" | "exporting" | "ready" | "stale" | "error";
+
+export interface ModelTensorRtState {
+  status: TensorRtEngineStatus;
+  engineFile: string | null;
+  enginePath: string | null;
+  engineSize: number | null;
+  batchSize: number;
+  builtBatchSize: number | null;
+  fp16: boolean | null;
+  staleReason: string | null;
+  errorMessage: string | null;
+}
+
+export interface TensorRtEnvironmentState {
+  probed: boolean;
+  probing: boolean;
+  cudaAvailable: boolean;
+  gpuName: string | null;
+  tensorrtInstalled: boolean;
+  tensorrtVersion: string | null;
+  canInstallRuntime: boolean;
+  installingRuntime: boolean;
+  exporting: boolean;
+  fp16: boolean;
+  restartRequired: boolean;
+  errorMessage: string | null;
+}
+
 export interface ModelItemState {
   key: string;
   label: string;
@@ -44,6 +76,9 @@ export interface ModelItemState {
   isCustom: boolean;
   status: ModelStatus;
   errorMessage: string | null;
+  preferredRuntime: ModelRuntime;
+  activeRuntime: ActiveModelRuntime;
+  tensorrt: ModelTensorRtState;
 }
 
 export interface ModelsState {
@@ -53,6 +88,7 @@ export interface ModelsState {
   checking: boolean;
   downloading: boolean;
   models: ModelItemState[];
+  tensorrt: TensorRtEnvironmentState;
   errorMessage: string | null;
 }
 
@@ -87,6 +123,13 @@ export const IPC = {
   ENSURE_MODELS: "launcher:ensure-models",
   CANCEL_MODELS_DOWNLOAD: "launcher:cancel-models-download",
   OPEN_MODELS_DIR: "launcher:open-models-dir",
+  PROBE_TENSORRT: "launcher:probe-tensorrt",
+  INSTALL_TENSORRT: "launcher:install-tensorrt",
+  EXPORT_MODELS_TENSORRT: "launcher:export-models-tensorrt",
+  CANCEL_TENSORRT_EXPORT: "launcher:cancel-tensorrt-export",
+  SET_TENSORRT_FP16: "launcher:set-tensorrt-fp16",
+  SET_MODEL_RUNTIME: "launcher:set-model-runtime",
+  DELETE_TENSORRT_ENGINE: "launcher:delete-tensorrt-engine",
   TERMINAL_RESIZE: "launcher:terminal-resize",
   TERMINAL_INPUT: "launcher:terminal-input",
   EVENT_STATE: "launcher:event-state",
@@ -110,6 +153,13 @@ export interface LauncherBridgeApi {
   ensureModels: (modelKeys?: string[]) => Promise<void>;
   cancelModelsDownload: () => Promise<void>;
   openModelsDir: () => Promise<void>;
+  probeTensorRt: (force?: boolean) => Promise<void>;
+  installTensorRt: () => Promise<void>;
+  exportModelsTensorRt: (modelKeys?: string[]) => Promise<void>;
+  cancelTensorRtExport: () => Promise<void>;
+  setTensorRtFp16: (fp16: boolean) => Promise<void>;
+  setModelRuntime: (modelKey: string, runtime: ModelRuntime) => Promise<void>;
+  deleteTensorRtEngine: (modelKey: string) => Promise<void>;
   resizeTerminal: (cols: number, rows: number) => void;
   sendTerminalInput: (data: string) => void;
   onStateChange: (callback: (state: LauncherState) => void) => () => void;

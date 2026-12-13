@@ -17,6 +17,7 @@ export interface LauncherPaths {
   detectionsDir: string;
   configDir: string;
   appEnvFile: string;
+  launcherSettingsFile: string;
   logsDir: string;
 }
 
@@ -41,6 +42,7 @@ export function getLauncherPaths(): LauncherPaths {
     detectionsDir: path.join(dataDir, "detections"),
     configDir,
     appEnvFile: path.join(configDir, "app.env"),
+    launcherSettingsFile: path.join(configDir, "launcher-settings.json"),
     logsDir: path.join(rootDir, "logs"),
   };
 }

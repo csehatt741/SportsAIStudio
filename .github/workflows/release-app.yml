@@ -77,4 +77,5 @@ jobs:
           files: |
             dist/app/sportsai_app-*.whl
             dist/app/requirements.txt
+            dist/app/requirements-tensorrt.txt
             dist/app/app-manifest.json

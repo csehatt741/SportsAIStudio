@@ -7,7 +7,9 @@ import {
   type BackendStatus,
   type LauncherState,
   type LauncherUpdateInfo,
+  type ModelRuntime,
   type ModelsState,
+  type TensorRtEnvironmentState,
   type UpdateProgress,
 } from "@shared/ipc";
 import { AppUpdater, isAppVersionInstalled, readCurrentAppPointer } from "./appUpdater";
@@ -20,6 +22,7 @@ import {
   getLauncherPaths,
   isDevBackendMode,
 } from "./paths";
+import { TensorRtManager } from "./tensorRtManager";
 
 const MAX_TERMINAL_BUFFER_CHARS = 120_000;
 
@@ -75,6 +78,9 @@ function emitTerminalData(chunk: string): void {
 
 const backendHost = new BackendHost(paths, {
   onStatusChange: (status: BackendStatus, errorMessage: string | null, appUrl: string | null) => {
+    if (status === "stopped" || status === "error") {
+      modelManager.markBackendStopped();
+    }
     updateState({ status, errorMessage, appUrl });
   },
   onTerminalData: emitTerminalData,
@@ -93,17 +99,38 @@ const launcherUpdater = new LauncherUpdater(
   emitTerminalData,
 );
 
+const tensorRtManager = new TensorRtManager(
+  paths,
+  devBackendMode,
+  (envState: TensorRtEnvironmentState) => {
+    modelManager.syncTensorRtEnv(envState);
+  },
+  (progress: UpdateProgress | null) => updateState({ progress }),
+  emitTerminalData,
+);
+
 const modelManager = new ModelManager(
   paths,
   devBackendMode,
   () => backendHost.getActiveEnvFile(),
+  tensorRtManager,
   (models: ModelsState) => updateState({ models }),
   (progress: UpdateProgress | null) => updateState({ progress }),
   emitTerminalData,
 );
 
+function isBackendActive(): boolean {
+  const status = backendHost.getStatus();
+  return status === "running" || status === "starting";
+}
+
 async function ensureModelsAndStartBackend(openBrowserOnReady: boolean): Promise<void> {
+  if (tensorRtManager.getEnvState().exporting || tensorRtManager.getEnvState().installingRuntime) {
+    throw new Error("Cannot start the backend while a TensorRT operation is in progress.");
+  }
+
   updateState({ errorMessage: null });
+  await tensorRtManager.probeEnvironment(false);
   const ready = await modelManager.ensureModels();
   if (!ready) {
     // Download was cancelled by user
@@ -115,7 +142,9 @@ async function ensureModelsAndStartBackend(openBrowserOnReady: boolean): Promise
     updateState({ progress: null });
   }
 
-  await backendHost.start(openBrowserOnReady, modelManager.getResolvedModelEnv());
+  const resolvedModelEnv = modelManager.getResolvedModelEnv();
+  modelManager.markBackendStarted(resolvedModelEnv);
+  await backendHost.start(openBrowserOnReady, resolvedModelEnv);
 }
 
 async function checkAllUpdates(): Promise<void> {
@@ -143,7 +172,7 @@ async function checkAllUpdates(): Promise<void> {
 }
 
 async function applyAppUpdateAndRestart(): Promise<void> {
-  const wasRunning = backendHost.getStatus() === "running" || backendHost.getStatus() === "starting";
+  const wasRunning = isBackendActive();
   if (wasRunning) {
     await backendHost.stop();
   }
@@ -152,6 +181,7 @@ async function applyAppUpdateAndRestart(): Promise<void> {
   try {
     await appUpdater.installLatest();
     refreshInstalledVersions();
+    await tensorRtManager.probeEnvironment(true);
     updateState({ availableAppUpdate: null, status: "stopped", progress: null });
     await ensureModelsAndStartBackend(true);
   } catch (err) {
@@ -230,6 +260,7 @@ function registerIpcHandlers(): void {
     try {
       appUpdater.rollback();
       refreshInstalledVersions();
+      await tensorRtManager.probeEnvironment(true);
       await ensureModelsAndStartBackend(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -248,6 +279,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC.CHECK_MODELS, async (_event, force?: boolean) => {
     try {
+      await tensorRtManager.probeEnvironment(Boolean(force));
       await modelManager.inspectModels({ force: Boolean(force) });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -275,6 +307,69 @@ function registerIpcHandlers(): void {
     const dir = modelManager.getResolvedModelsDir();
     fs.mkdirSync(dir, { recursive: true });
     await shell.openPath(dir);
+  });
+
+  ipcMain.handle(IPC.PROBE_TENSORRT, async (_event, force?: boolean) => {
+    await tensorRtManager.probeEnvironment(Boolean(force));
+    await modelManager.inspectModels();
+  });
+
+  ipcMain.handle(IPC.INSTALL_TENSORRT, async () => {
+    if (isBackendActive()) {
+      const message = "Stop the backend before installing the TensorRT runtime.";
+      emitTerminalData(`\r\n\x1b[33m[TensorRT] ${message}\x1b[0m\r\n`);
+      return;
+    }
+
+    try {
+      await tensorRtManager.installRuntime();
+      await modelManager.inspectModels();
+      if (state.progress?.target === "tensorrt" && state.progress.stage === "ready") {
+        updateState({ progress: null });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      emitTerminalData(`\r\n\x1b[31m[TensorRT] ${message}\x1b[0m\r\n`);
+    }
+  });
+
+  ipcMain.handle(IPC.EXPORT_MODELS_TENSORRT, async (_event, modelKeys?: string[]) => {
+    if (isBackendActive()) {
+      const message = "Stop the backend before exporting models to TensorRT.";
+      emitTerminalData(`\r\n\x1b[33m[TensorRT] ${message}\x1b[0m\r\n`);
+      return;
+    }
+
+    try {
+      await modelManager.exportModelsToTensorRt(modelKeys);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      emitTerminalData(`\r\n\x1b[31m[TensorRT] ${message}\x1b[0m\r\n`);
+    }
+  });
+
+  ipcMain.handle(IPC.CANCEL_TENSORRT_EXPORT, async () => {
+    await tensorRtManager.cancelExport();
+    await modelManager.inspectModels();
+  });
+
+  ipcMain.handle(IPC.SET_TENSORRT_FP16, async (_event, fp16: boolean) => {
+    tensorRtManager.setFp16(Boolean(fp16));
+    await modelManager.inspectModels();
+  });
+
+  ipcMain.handle(IPC.SET_MODEL_RUNTIME, async (_event, modelKey: string, runtime: ModelRuntime) => {
+    if (runtime !== "onnx" && runtime !== "tensorrt") return;
+    await modelManager.setModelRuntime(modelKey, runtime);
+  });
+
+  ipcMain.handle(IPC.DELETE_TENSORRT_ENGINE, async (_event, modelKey: string) => {
+    if (isBackendActive()) {
+      const message = "Stop the backend before deleting TensorRT engines.";
+      emitTerminalData(`\r\n\x1b[33m[TensorRT] ${message}\x1b[0m\r\n`);
+      return;
+    }
+    await modelManager.deleteTensorRtEngine(modelKey);
   });
 
   ipcMain.on(IPC.TERMINAL_RESIZE, (_event, cols: number, rows: number) => {
@@ -354,7 +449,8 @@ app.whenReady().then(() => {
 app.on("before-quit", (event) => {
   if (isQuitting) return;
   void modelManager.cancelDownload();
-  if (backendHost.getStatus() === "running" || backendHost.getStatus() === "starting") {
+  void tensorRtManager.cancelExport();
+  if (isBackendActive()) {
     event.preventDefault();
     isQuitting = true;
     void backendHost.stop().finally(() => {

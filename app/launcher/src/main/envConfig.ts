@@ -13,9 +13,30 @@ export const MODEL_ENV_VARS = {
 
 export type ModelKey = keyof typeof MODEL_ENV_VARS;
 
+export const MODEL_BATCH_SIZE_ENV_VARS: Record<ModelKey, string> = {
+  sceneClass: "INFERENCE_SCENE_CLASS_BATCH_SIZE",
+  eventClass: "INFERENCE_EVENT_CLASS_BATCH_SIZE",
+  personDetection: "INFERENCE_PERSON_DETECTION_BATCH_SIZE",
+  personTrack: "INFERENCE_PERSON_TRACK_BATCH_SIZE",
+  personClass: "INFERENCE_PERSON_CLASS_BATCH_SIZE",
+  jerseyNumRegionDetection: "INFERENCE_JERSEY_NUM_REGION_DETECTION_BATCH_SIZE",
+  jerseyNumClass: "INFERENCE_JERSEY_NUM_CLASS_BATCH_SIZE",
+};
+
+export const DEFAULT_MODEL_BATCH_SIZES: Record<ModelKey, number> = {
+  sceneClass: 4,
+  eventClass: 1,
+  personDetection: 16,
+  personTrack: 16,
+  personClass: 16,
+  jerseyNumRegionDetection: 16,
+  jerseyNumClass: 16,
+};
+
 export interface ResolvedEnvModelConfig {
   modelsDir: string;
   modelOverrides: Partial<Record<ModelKey, string>>;
+  batchSizes: Record<ModelKey, number>;
 }
 
 export function parseEnvContent(content: string): Record<string, string> {
@@ -109,8 +130,20 @@ export function resolveModelConfigFromEnv(
     }
   }
 
+  const batchSizes = { ...DEFAULT_MODEL_BATCH_SIZES };
+  for (const [modelKey, envVarName] of Object.entries(MODEL_BATCH_SIZE_ENV_VARS) as [ModelKey, string][]) {
+    const rawBatchSize = getEnvValue(envVarName);
+    if (rawBatchSize) {
+      const parsed = Number.parseInt(rawBatchSize, 10);
+      if (Number.isFinite(parsed) && parsed >= 1) {
+        batchSizes[modelKey] = parsed;
+      }
+    }
+  }
+
   return {
     modelsDir,
     modelOverrides,
+    batchSizes,
   };
 }

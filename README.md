@@ -37,7 +37,7 @@
 
 ### Desktop Launcher & Auto-Updates
 - **One-Click Hosting:** Installs and runs the FastAPI backend (which serves the built web UI), opens the app in your default browser, and streams the live backend terminal dashboard inside the launcher window.
-- **Model Management:** Automatically verifies and downloads required ONNX models from GitHub Releases before starting the backend, with a built-in **Models** panel to inspect per-model status, re-verify SHA-256 checksums, download or cancel on demand, and respect custom `INFERENCE_*_MODEL` overrides.
+- **Model Management & TensorRT Export:** Automatically verifies and downloads required ONNX models from GitHub Releases before starting the backend, with a built-in **Models** panel to inspect per-model status, re-verify SHA-256 checksums, download or cancel on demand, install the optional TensorRT runtime via `uv`, export models to FP16/FP32 TensorRT engines (while the backend is stopped), switch each model independently between ONNX and TensorRT, and respect custom `INFERENCE_*_MODEL` overrides.
 - **Independent Updates & Rollback:** Checks GitHub Releases separately for launcher updates (`launcher-v*`) and app updates (`app-v*`), reusing a persistent `uv` wheel cache so heavy ML dependencies are not re-downloaded on every update, with 1-click rollback to the previous app version.
 
 ---
@@ -66,10 +66,8 @@ SportsAIStudio/
 │   │   └── src/sportsai_app/
 │   ├── frontend/             # React + Vite web UI
 │   │   └── src/
-│   ├── launcher/             # Electron desktop launcher & updater
-│   │   └── src/
-│   └── cli/                  # CLI tools, e.g. TensorRT model export (sportsai-cli)
-│       └── src/sportsai_cli/
+│   └── launcher/             # Electron desktop launcher & updater
+│       └── src/
 ├── scripts/
 │   ├── setup.ps1             # Windows dev setup (frontend + launcher + uv)
 │   ├── build-app.ps1         # Local app release build (dist/app)
@@ -84,9 +82,9 @@ SportsAIStudio/
 1. Download [**SportsAIStudio-Launcher-Setup.exe**](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe) (Windows x64, NVIDIA) and run the installer.
    > **Note:** The prototype installer is currently unsigned, so Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to proceed.
 2. Launch **SportsAI Studio**. On first run, the launcher installs the latest `app-v*` release using its bundled `uv` runtime, downloads and verifies the required ONNX models, starts FastAPI, and opens the web app in your default browser.
-3. Optional: click **Models** in the launcher to inspect or re-verify model files, or click **Config** to customize settings (such as `VIDEO_PATH`, `COOKIE_FILE`, `AGENT_OLLAMA_HOST`, or custom `INFERENCE_*_MODEL` overrides), then click **Restart**.
+3. Optional: click **Models** in the launcher to inspect/re-verify model files, install TensorRT and export models to TensorRT engines (stop the backend first), or toggle each model between ONNX and TensorRT. Click **Config** to customize settings (such as `VIDEO_PATH`, `COOKIE_FILE`, `AGENT_OLLAMA_HOST`, `INFERENCE_*_BATCH_SIZE`, or custom `INFERENCE_*_MODEL` overrides), then click **Restart**.
 
-Runtime files are stored under `%LOCALAPPDATA%\SportsAIStudio\` (`app/`, `data/models/`, `data/detections/`, `config/app.env`, `logs/error.log`, and `uv-cache/`). By default, `VIDEO_PATH` points to your Windows `Videos` folder.
+Runtime files are stored under `%LOCALAPPDATA%\SportsAIStudio\` (`app/`, `data/models/`, `data/detections/`, `config/app.env`, `config/launcher-settings.json`, `logs/error.log`, and `uv-cache/`). By default, `VIDEO_PATH` points to your Windows `Videos` folder.
 
 ---
 
@@ -108,7 +106,7 @@ Run the setup script from the repository root in PowerShell to install frontend 
 .\scripts\setup.ps1
 ```
 
-Activate the virtual environment when working with the backend or CLI:
+Activate the virtual environment when working with the backend:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
@@ -154,7 +152,7 @@ Push-Location app/launcher; pnpm dev:local; Pop-Location
 
 The **App** (`app/backend` + `app/frontend`) and **Launcher** (`app/launcher`) have separate build and release cycles on GitHub Releases:
 
-- **Build App locally** (outputs wheel, `requirements.txt`, and `app-manifest.json` to `dist/app/`):
+- **Build App locally** (outputs wheel, `requirements.txt`, `requirements-tensorrt.txt`, and `app-manifest.json` to `dist/app/`):
 
   ```powershell
   .\scripts\build-app.ps1

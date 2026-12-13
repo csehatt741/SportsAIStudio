@@ -42,7 +42,10 @@ export function App() {
   const isStarting = status === "starting";
   const isUpdating = status === "updating";
   const isModelsDownloading = state?.models.downloading ?? false;
-  const isActionDisabled = busyAction !== null || isUpdating || isModelsDownloading;
+  const isTensorRtExporting = state?.models.tensorrt.exporting ?? false;
+  const isTensorRtInstalling = state?.models.tensorrt.installingRuntime ?? false;
+  const isActionDisabled =
+    busyAction !== null || isUpdating || isModelsDownloading || isTensorRtExporting || isTensorRtInstalling;
 
   const modelsList = state?.models.models ?? [];
   const totalModels = modelsList.length;
@@ -345,6 +348,16 @@ export function App() {
                 Cancel
               </Button>
             )}
+            {state.progress.target === "tensorrt" && isTensorRtExporting && (
+              <Button
+                size="xs"
+                colorPalette="red"
+                variant="solid"
+                onClick={() => void window.launcher.cancelTensorRtExport()}
+              >
+                Cancel
+              </Button>
+            )}
           </HStack>
         </Flex>
       )}
@@ -371,11 +384,19 @@ export function App() {
         <ModelsPanel
           modelsState={state.models}
           disabled={isActionDisabled}
+          backendActive={isRunning || isStarting}
           onClose={() => setShowModelsPanel(false)}
           onCheckModels={() => void window.launcher.checkModels(true)}
           onEnsureModels={(keys) => void window.launcher.ensureModels(keys)}
           onCancelDownload={() => void window.launcher.cancelModelsDownload()}
           onOpenModelsDir={() => void window.launcher.openModelsDir()}
+          onInstallTensorRt={() => void window.launcher.installTensorRt()}
+          onExportTensorRt={(keys) => void window.launcher.exportModelsTensorRt(keys)}
+          onCancelTensorRtExport={() => void window.launcher.cancelTensorRtExport()}
+          onSetTensorRtFp16={(fp16) => void window.launcher.setTensorRtFp16(fp16)}
+          onSetModelRuntime={(key, runtime) => void window.launcher.setModelRuntime(key, runtime)}
+          onDeleteTensorRtEngine={(key) => void window.launcher.deleteTensorRtEngine(key)}
+          onRestartBackend={() => void runAction("restart", () => window.launcher.restartBackend())}
         />
       )}
 
