@@ -108,6 +108,44 @@ if ($Offline) { $exportArgs += "--offline" }
 & uv @exportArgs
 if ($LASTEXITCODE -ne 0) { throw "uv export failed" }
 
+# 3b. Export optional TensorRT delta requirements (requirements-tensorrt.txt)
+Write-Host "==> Exporting optional TensorRT requirements (requirements-tensorrt.txt)" -ForegroundColor Cyan
+$tensorRtFullPath = Join-Path $ResolvedOutDir "requirements-tensorrt.full.tmp"
+$tensorRtReqPath = Join-Path $ResolvedOutDir "requirements-tensorrt.txt"
+$trtExportArgs = @(
+    "export",
+    "--package", "sportsai-app",
+    "--extra", "tensorrt",
+    "--locked",
+    "--no-dev",
+    "--no-emit-workspace",
+    "--no-hashes",
+    "-o", $tensorRtFullPath
+)
+if ($Offline) { $trtExportArgs += "--offline" }
+& uv @trtExportArgs
+if ($LASTEXITCODE -ne 0) { throw "uv export (--extra tensorrt) failed" }
+
+$baseReqSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+foreach ($line in (Get-Content -Path $requirementsPath)) {
+    $trimmed = $line.Trim()
+    if ($trimmed -and -not $trimmed.StartsWith("#")) {
+        [void]$baseReqSet.Add($trimmed)
+    }
+}
+
+$trtDeltaLines = @()
+foreach ($line in (Get-Content -Path $tensorRtFullPath)) {
+    $trimmed = $line.Trim()
+    if ($trimmed -and -not $trimmed.StartsWith("#") -and -not $baseReqSet.Contains($trimmed)) {
+        $trtDeltaLines += $trimmed
+    }
+}
+Remove-Item -Force $tensorRtFullPath
+if ($trtDeltaLines.Count -eq 0) {
+    throw "No TensorRT-specific dependencies found when exporting --extra tensorrt"
+}
+
 # Prepend any [[tool.uv.index]] URLs from root pyproject.toml (explicit indexes are omitted by uv export)
 $rootToml = Get-Content -Raw -Path $RootPyproject
 $indexMatches = [regex]::Matches($rootToml, '(?ms)\[\[tool\.uv\.index\]\].*?^url\s*=\s*"([^"]+)"')
@@ -121,26 +159,40 @@ if ($extraIndexLines.Count -gt 0) {
     [System.IO.File]::WriteAllText($requirementsPath, $updatedReqs, [System.Text.UTF8Encoding]::new($false))
 }
 
+$trtContent = if ($extraIndexLines.Count -gt 0) {
+    ($extraIndexLines -join "`n") + "`n`n" + ($trtDeltaLines -join "`n") + "`n"
+} else {
+    ($trtDeltaLines -join "`n") + "`n"
+}
+[System.IO.File]::WriteAllText($tensorRtReqPath, $trtContent, [System.Text.UTF8Encoding]::new($false))
+
 # 4. Generate app-manifest.json
 Write-Host "==> Generating app-manifest.json" -ForegroundColor Cyan
 $wheelHash = (Get-FileHash -Path $wheelFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 $reqFile = Get-Item -Path $requirementsPath
 $reqHash = (Get-FileHash -Path $reqFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+$trtReqFile = Get-Item -Path $tensorRtReqPath
+$trtReqHash = (Get-FileHash -Path $trtReqFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 
 $manifest = [ordered]@{
-    schema_version       = 1
-    version              = $AppVersion
-    python_version       = $PythonVersion
-    min_launcher_version = $MinLauncherVersion
-    wheel                = [ordered]@{
+    schema_version        = 1
+    version               = $AppVersion
+    python_version        = $PythonVersion
+    min_launcher_version  = $MinLauncherVersion
+    wheel                 = [ordered]@{
         file   = $wheelFile.Name
         size   = $wheelFile.Length
         sha256 = $wheelHash
     }
-    requirements         = [ordered]@{
+    requirements          = [ordered]@{
         file   = $reqFile.Name
         size   = $reqFile.Length
         sha256 = $reqHash
+    }
+    tensorrt_requirements = [ordered]@{
+        file   = $trtReqFile.Name
+        size   = $trtReqFile.Length
+        sha256 = $trtReqHash
     }
 }
 
@@ -151,4 +203,5 @@ $manifestJson = ($manifest | ConvertTo-Json -Depth 4) + "`n"
 Write-Host "==> Build complete: $ResolvedOutDir" -ForegroundColor Green
 Write-Host "    - $($wheelFile.Name) ($($wheelFile.Length) bytes)"
 Write-Host "    - $($reqFile.Name) ($($reqFile.Length) bytes)"
+Write-Host "    - $($trtReqFile.Name) ($($trtReqFile.Length) bytes)"
 Write-Host "    - app-manifest.json"

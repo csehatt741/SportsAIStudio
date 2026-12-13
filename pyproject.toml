@@ -3,7 +3,6 @@
 [tool.uv.workspace]
 members = [
     "app/backend",
-    "app/cli",
 ]
 
 [dependency-groups]

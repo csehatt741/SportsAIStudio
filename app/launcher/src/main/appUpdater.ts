@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import type { AppUpdateInfo, UpdateProgress } from "@shared/ipc";
 import { fetchLatestReleaseByPrefix, type GitHubRelease, type TaggedRelease } from "./githubReleases";
+import { readLauncherSettings } from "./launcherSettings";
 import { resolveUvExecutable, type LauncherPaths } from "./paths";
 import { compareSemVer, isNewerVersion } from "./semver";
 
@@ -20,6 +21,7 @@ export interface AppManifest {
   min_launcher_version: string;
   wheel: AppManifestAsset;
   requirements: AppManifestAsset;
+  tensorrt_requirements?: AppManifestAsset;
 }
 
 export interface CurrentAppPointer {
@@ -54,6 +56,14 @@ export function getAppReleaseDir(paths: LauncherPaths, version: string): string 
 
 export function getAppExecutablePath(paths: LauncherPaths, version: string): string {
   return path.join(getAppReleaseDir(paths, version), ".venv", "Scripts", "sportsai-app.exe");
+}
+
+export function getAppPythonPath(paths: LauncherPaths, version: string): string {
+  return path.join(getAppReleaseDir(paths, version), ".venv", "Scripts", "python.exe");
+}
+
+export function getTensorRtRequirementsPath(paths: LauncherPaths, version: string): string {
+  return path.join(getAppReleaseDir(paths, version), "requirements-tensorrt.txt");
 }
 
 export function isAppVersionInstalled(paths: LauncherPaths, version: string | null): boolean {
@@ -128,6 +138,9 @@ export class AppUpdater {
 
     const wheelAsset = this.findAsset(release, manifest.wheel.file);
     const reqAsset = this.findAsset(release, manifest.requirements.file);
+    const trtReqAsset = manifest.tensorrt_requirements
+      ? this.findAsset(release, manifest.tensorrt_requirements.file)
+      : null;
 
     const stagingDir = path.join(this.paths.appStagingDir, tagged.tag);
     fs.rmSync(stagingDir, { recursive: true, force: true });
@@ -135,12 +148,24 @@ export class AppUpdater {
 
     const stagedWheel = path.join(stagingDir, manifest.wheel.file);
     const stagedReqs = path.join(stagingDir, manifest.requirements.file);
+    const stagedTrtReqs = manifest.tensorrt_requirements
+      ? path.join(stagingDir, manifest.tensorrt_requirements.file)
+      : null;
     const stagedManifest = path.join(stagingDir, "app-manifest.json");
     fs.writeFileSync(stagedManifest, `${JSON.stringify(manifest, null, 2)}\n`, "utf-8");
 
     try {
       await this.downloadAndVerify(wheelAsset.browser_download_url, stagedWheel, manifest.wheel, 5, 25);
-      await this.downloadAndVerify(reqAsset.browser_download_url, stagedReqs, manifest.requirements, 25, 35);
+      await this.downloadAndVerify(reqAsset.browser_download_url, stagedReqs, manifest.requirements, 25, 33);
+      if (trtReqAsset && stagedTrtReqs && manifest.tensorrt_requirements) {
+        await this.downloadAndVerify(
+          trtReqAsset.browser_download_url,
+          stagedTrtReqs,
+          manifest.tensorrt_requirements,
+          33,
+          35,
+        );
+      }
 
       const releaseDir = getAppReleaseDir(this.paths, manifest.version);
       const venvDir = path.join(releaseDir, ".venv");
@@ -189,6 +214,25 @@ export class AppUpdater {
       await this.runUv(uvExe, ["pip", "install", "--python", venvPython, "--no-deps", stagedWheel], uvEnv);
 
       fs.copyFileSync(stagedManifest, path.join(releaseDir, "app-manifest.json"));
+      if (stagedTrtReqs && fs.existsSync(stagedTrtReqs)) {
+        const installedTrtReqs = getTensorRtRequirementsPath(this.paths, manifest.version);
+        fs.copyFileSync(stagedTrtReqs, installedTrtReqs);
+
+        if (readLauncherSettings(this.paths).tensorRtRuntimeEnabled) {
+          this.onProgress({
+            target: "app",
+            stage: "installing",
+            percent: 94,
+            message: "Installing TensorRT runtime (cached wheels reused)...",
+          });
+          this.log("\x1b[36m==> Installing TensorRT runtime with uv...\x1b[0m\r\n");
+          await this.runUv(
+            uvExe,
+            ["pip", "install", "--python", venvPython, "--index-strategy", "unsafe-best-match", "-r", installedTrtReqs],
+            uvEnv,
+          );
+        }
+      }
 
       if (!isAppVersionInstalled(this.paths, manifest.version)) {
         throw new Error(`Expected entrypoint not found after install: ${getAppExecutablePath(this.paths, manifest.version)}`);

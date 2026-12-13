@@ -2,11 +2,32 @@ import crypto from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import type { ModelItemState, ModelsState, UpdateProgress } from "@shared/ipc";
+import type {
+  ActiveModelRuntime,
+  ModelItemState,
+  ModelRuntime,
+  ModelsState,
+  ModelTensorRtState,
+  TensorRtEnvironmentState,
+  UpdateProgress,
+} from "@shared/ipc";
 import { getAppReleaseDir, isAppVersionInstalled, readCurrentAppPointer } from "./appUpdater";
-import { MODEL_ENV_VARS, resolveModelConfigFromEnv, type ModelKey } from "./envConfig";
+import {
+  DEFAULT_MODEL_BATCH_SIZES,
+  MODEL_ENV_VARS,
+  resolveModelConfigFromEnv,
+  type ModelKey,
+} from "./envConfig";
 import { fetchReleaseByTag, type GitHubRelease } from "./githubReleases";
+import { readLauncherSettings, updateLauncherSettings } from "./launcherSettings";
 import { getDevWorkspaceRoot, type LauncherPaths } from "./paths";
+import {
+  createInitialTensorRtState,
+  deleteEnginesForModel,
+  discoverEngineForModel,
+  type ExportTarget,
+  type TensorRtManager,
+} from "./tensorRtManager";
 
 const PROGRESS_THROTTLE_MS = 100;
 
@@ -35,7 +56,7 @@ interface ModelsManifest {
   models: Record<string, ManifestModelEntry>;
 }
 
-export function createInitialModelsState(): ModelsState {
+export function createInitialModelsState(tensorrt?: TensorRtEnvironmentState): ModelsState {
   return {
     manifestVersion: null,
     manifestTag: null,
@@ -43,6 +64,21 @@ export function createInitialModelsState(): ModelsState {
     checking: false,
     downloading: false,
     models: [],
+    tensorrt: tensorrt ?? createInitialTensorRtState(),
+    errorMessage: null,
+  };
+}
+
+function createEmptyModelTensorRtState(batchSize: number): ModelTensorRtState {
+  return {
+    status: "none",
+    engineFile: null,
+    enginePath: null,
+    engineSize: null,
+    batchSize,
+    builtBatchSize: null,
+    fp16: null,
+    staleReason: null,
     errorMessage: null,
   };
 }
@@ -77,6 +113,16 @@ function isAbortError(err: unknown): boolean {
   return err instanceof Error && (err.name === "AbortError" || err.message === "Download cancelled");
 }
 
+function envMapsEqual(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
 interface VerifiedFileCacheEntry {
   resolvedPath: string;
   size: number;
@@ -85,26 +131,35 @@ interface VerifiedFileCacheEntry {
 }
 
 export class ModelManager {
-  private state: ModelsState = createInitialModelsState();
+  private state: ModelsState;
   private activeAbortController: AbortController | null = null;
   private ensurePromise: Promise<boolean> | null = null;
   private verifiedCache = new Map<string, VerifiedFileCacheEntry>();
+  private lastAppliedModelEnv: Record<string, string> | null = null;
 
   constructor(
     private readonly paths: LauncherPaths,
     private readonly devBackendMode: boolean,
     private readonly getActiveEnvFile: () => string,
+    private readonly tensorRtManager: TensorRtManager,
     private readonly onStateChange: (modelsState: ModelsState) => void,
     private readonly onProgress: (progress: UpdateProgress | null) => void,
     private readonly onTerminalOutput: (chunk: string) => void,
-  ) {}
+  ) {
+    this.state = createInitialModelsState(this.tensorRtManager.getEnvState());
+  }
 
   getState(): ModelsState {
     return this.state;
   }
 
   isBusy(): boolean {
-    return this.state.checking || this.state.downloading;
+    return (
+      this.state.checking ||
+      this.state.downloading ||
+      this.tensorRtManager.getEnvState().installingRuntime ||
+      this.tensorRtManager.getEnvState().exporting
+    );
   }
 
   areAllModelsReady(): boolean {
@@ -126,15 +181,174 @@ export class ModelManager {
     const env: Record<string, string> = {};
     for (const model of this.state.models) {
       const envVarName = MODEL_ENV_VARS[model.key as ModelKey];
-      if (envVarName && model.resolvedPath) {
+      if (!envVarName) continue;
+
+      if (model.activeRuntime === "tensorrt" && model.tensorrt.enginePath) {
+        env[envVarName] = model.tensorrt.enginePath;
+      } else if (model.resolvedPath) {
         env[envVarName] = model.resolvedPath;
       }
     }
     return env;
   }
 
+  syncTensorRtEnv(envState: TensorRtEnvironmentState): void {
+    const updatedModels = this.state.models.map((item) => {
+      const activeRuntime = this.computeActiveRuntime(
+        item.isCustom,
+        item.preferredRuntime,
+        item.tensorrt.status,
+        envState.tensorrtInstalled,
+      );
+      return activeRuntime === item.activeRuntime ? item : { ...item, activeRuntime };
+    });
+
+    this.setState({
+      ...this.state,
+      models: updatedModels,
+      tensorrt: envState,
+    });
+    this.refreshRestartRequired();
+  }
+
+  markBackendStarted(appliedEnv: Record<string, string>): void {
+    this.lastAppliedModelEnv = { ...appliedEnv };
+    this.tensorRtManager.setRestartRequired(false);
+  }
+
+  markBackendStopped(): void {
+    this.lastAppliedModelEnv = null;
+    this.tensorRtManager.setRestartRequired(false);
+  }
+
+  async setModelRuntime(modelKey: string, runtime: ModelRuntime): Promise<void> {
+    updateLauncherSettings(this.paths, (current) => ({
+      ...current,
+      modelRuntimes: {
+        ...current.modelRuntimes,
+        [modelKey]: runtime,
+      },
+    }));
+
+    const trtInstalled = this.tensorRtManager.getEnvState().tensorrtInstalled;
+    const nextModels = this.state.models.map((item) => {
+      if (item.key !== modelKey) return item;
+      return {
+        ...item,
+        preferredRuntime: runtime,
+        activeRuntime: this.computeActiveRuntime(item.isCustom, runtime, item.tensorrt.status, trtInstalled),
+      };
+    });
+
+    this.setState({
+      ...this.state,
+      models: nextModels,
+    });
+    this.refreshRestartRequired();
+  }
+
+  async deleteTensorRtEngine(modelKey: string): Promise<void> {
+    const loaded = this.loadManifest();
+    if (!loaded) return;
+    const entry = loaded.manifest.models[modelKey];
+    if (!entry) return;
+
+    const { modelsDir } = this.resolveEnvConfig();
+    deleteEnginesForModel(modelsDir, modelKey, entry.file);
+
+    updateLauncherSettings(this.paths, (current) => ({
+      ...current,
+      modelRuntimes: {
+        ...current.modelRuntimes,
+        [modelKey]: "onnx",
+      },
+    }));
+
+    await this.inspectModels();
+  }
+
+  async exportModelsToTensorRt(modelKeys?: string[]): Promise<void> {
+    const inspected = await this.inspectModels();
+    const loaded = this.loadManifest();
+    if (!loaded) {
+      throw new Error("Model manifest (sportsai_model/models.json) not found in the active Python environment.");
+    }
+
+    const { manifest } = loaded;
+    const { batchSizes } = this.resolveEnvConfig();
+    const requestedSet = modelKeys && modelKeys.length > 0 ? new Set(modelKeys) : null;
+
+    const candidates = inspected.models.filter(
+      (m) => !m.isCustom && (requestedSet ? requestedSet.has(m.key) : true),
+    );
+
+    if (candidates.length === 0) {
+      return;
+    }
+
+    // Ensure required source ONNX models are downloaded and verified first
+    const onnxReady = await this.ensureModels(candidates.map((m) => m.key));
+    if (!onnxReady) {
+      return;
+    }
+
+    const refreshed = await this.inspectModels();
+    const targets: ExportTarget[] = [];
+
+    for (const item of refreshed.models) {
+      if (item.isCustom) continue;
+      if (requestedSet && !requestedSet.has(item.key)) continue;
+      if (item.status !== "valid") continue;
+
+      const entry = manifest.models[item.key];
+      if (!entry) continue;
+
+      targets.push({
+        key: item.key,
+        label: item.label,
+        onnxPath: item.resolvedPath,
+        onnxFile: entry.file,
+        onnxSha256: entry.sha256,
+        batchSize: batchSizes[item.key as ModelKey] ?? DEFAULT_MODEL_BATCH_SIZES[item.key as ModelKey] ?? 16,
+      });
+    }
+
+    if (targets.length === 0) {
+      return;
+    }
+
+    const exportedKeys: string[] = [];
+    const result = await this.tensorRtManager.exportModels(targets, {
+      onItemPatch: (key, patch) => {
+        if (patch.status === "ready") {
+          exportedKeys.push(key);
+        }
+        this.patchModelTensorRt(key, patch);
+      },
+    });
+
+    if (exportedKeys.length > 0) {
+      updateLauncherSettings(this.paths, (current) => {
+        const nextRuntimes = { ...current.modelRuntimes };
+        for (const key of exportedKeys) {
+          nextRuntimes[key] = "tensorrt";
+        }
+        return {
+          ...current,
+          modelRuntimes: nextRuntimes,
+        };
+      });
+    }
+
+    await this.inspectModels();
+
+    if (!result.cancelled && result.errors.length === 0 && this.state.tensorrt.exporting === false) {
+      this.onProgress(null);
+    }
+  }
+
   async inspectModels(options?: { force?: boolean }): Promise<ModelsState> {
-    if (this.state.downloading) {
+    if (this.state.downloading || this.tensorRtManager.getEnvState().exporting) {
       return this.state;
     }
 
@@ -147,14 +361,16 @@ export class ModelManager {
     if (!loaded) {
       this.verifiedCache.clear();
       this.setState({
-        ...createInitialModelsState(),
+        ...createInitialModelsState(this.tensorRtManager.getEnvState()),
         modelsDir: this.resolveEnvConfig().modelsDir,
       });
       return this.state;
     }
 
     const { manifest } = loaded;
-    const { modelsDir, modelOverrides } = this.resolveEnvConfig();
+    const { modelsDir, modelOverrides, batchSizes } = this.resolveEnvConfig();
+    const settings = readLauncherSettings(this.paths);
+    const trtEnv = this.tensorRtManager.getEnvState();
 
     const pendingToHash: Array<{
       index: number;
@@ -170,6 +386,26 @@ export class ModelManager {
       const resolvedPath = overridePath ?? path.join(modelsDir, entry.file);
       const fileName = path.basename(resolvedPath);
       const isCustom = fileName !== entry.file;
+      const configuredBatchSize =
+        batchSizes[key as ModelKey] ?? DEFAULT_MODEL_BATCH_SIZES[key as ModelKey] ?? 16;
+      const preferredRuntime: ModelRuntime = settings.modelRuntimes[key] ?? "onnx";
+
+      const tensorrtState = isCustom
+        ? createEmptyModelTensorRtState(configuredBatchSize)
+        : this.inspectTensorRtEngine(
+            modelsDir,
+            key,
+            entry,
+            configuredBatchSize,
+            trtEnv,
+          );
+
+      const activeRuntime = this.computeActiveRuntime(
+        isCustom,
+        preferredRuntime,
+        tensorrtState.status,
+        trtEnv.tensorrtInstalled,
+      );
 
       const baseItem: ModelItemState = {
         key,
@@ -182,6 +418,9 @@ export class ModelManager {
         isCustom,
         status: "verifying",
         errorMessage: null,
+        preferredRuntime,
+        activeRuntime,
+        tensorrt: tensorrtState,
       };
 
       if (isCustom) {
@@ -255,6 +494,7 @@ export class ModelManager {
         checking: true,
         downloading: false,
         models: resolvedItems,
+        tensorrt: trtEnv,
         errorMessage: null,
       });
 
@@ -293,8 +533,10 @@ export class ModelManager {
       checking: false,
       downloading: false,
       models: resolvedItems,
+      tensorrt: this.tensorRtManager.getEnvState(),
       errorMessage,
     });
+    this.refreshRestartRequired();
 
     return this.state;
   }
@@ -317,6 +559,99 @@ export class ModelManager {
     if (this.activeAbortController) {
       this.activeAbortController.abort(new Error("Download cancelled"));
     }
+  }
+
+  private inspectTensorRtEngine(
+    modelsDir: string,
+    modelKey: string,
+    entry: ManifestModelEntry,
+    configuredBatchSize: number,
+    trtEnv: TensorRtEnvironmentState,
+  ): ModelTensorRtState {
+    const discovered = discoverEngineForModel(
+      modelsDir,
+      modelKey,
+      entry.file,
+      configuredBatchSize,
+      trtEnv.fp16,
+    );
+
+    if (!discovered) {
+      return createEmptyModelTensorRtState(configuredBatchSize);
+    }
+
+    const { engineFile, enginePath, size, meta } = discovered;
+
+    if (!meta) {
+      return {
+        status: "stale",
+        engineFile,
+        enginePath,
+        engineSize: size,
+        batchSize: configuredBatchSize,
+        builtBatchSize: null,
+        fp16: null,
+        staleReason: "Missing build metadata — rebuild recommended.",
+        errorMessage: null,
+      };
+    }
+
+    const staleReasons: string[] = [];
+    if (meta.sourceOnnxSha256.toLowerCase() !== entry.sha256.toLowerCase()) {
+      staleReasons.push("Source ONNX model changed");
+    }
+    if (
+      trtEnv.probed &&
+      trtEnv.tensorrtVersion &&
+      meta.tensorrtVersion &&
+      meta.tensorrtVersion !== trtEnv.tensorrtVersion
+    ) {
+      staleReasons.push(`TensorRT version changed (${meta.tensorrtVersion} -> ${trtEnv.tensorrtVersion})`);
+    }
+    if (trtEnv.probed && trtEnv.gpuName && meta.gpuName && meta.gpuName !== trtEnv.gpuName) {
+      staleReasons.push(`GPU changed (${meta.gpuName} -> ${trtEnv.gpuName})`);
+    }
+    if (meta.batchSize < configuredBatchSize) {
+      staleReasons.push(`Batch size increased (${meta.batchSize} -> ${configuredBatchSize})`);
+    }
+
+    const staleReason = staleReasons.length > 0 ? staleReasons.join("; ") : null;
+
+    return {
+      status: staleReason ? "stale" : "ready",
+      engineFile,
+      enginePath,
+      engineSize: size,
+      batchSize: configuredBatchSize,
+      builtBatchSize: meta.batchSize,
+      fp16: meta.fp16,
+      staleReason,
+      errorMessage: null,
+    };
+  }
+
+  private computeActiveRuntime(
+    isCustom: boolean,
+    preferredRuntime: ModelRuntime,
+    engineStatus: ModelTensorRtState["status"],
+    tensorrtInstalled: boolean,
+  ): ActiveModelRuntime {
+    if (isCustom) {
+      return "custom";
+    }
+    if (preferredRuntime === "tensorrt" && tensorrtInstalled && engineStatus === "ready") {
+      return "tensorrt";
+    }
+    return "onnx";
+  }
+
+  private refreshRestartRequired(): void {
+    if (!this.lastAppliedModelEnv) {
+      this.tensorRtManager.setRestartRequired(false);
+      return;
+    }
+    const currentEnv = this.getResolvedModelEnv();
+    this.tensorRtManager.setRestartRequired(!envMapsEqual(this.lastAppliedModelEnv, currentEnv));
   }
 
   private async runEnsureModels(modelKeys?: string[]): Promise<boolean> {
@@ -658,6 +993,28 @@ export class ModelManager {
 
   private patchModelItem(key: string, patch: Partial<ModelItemState>): void {
     const nextModels = this.state.models.map((item) => (item.key === key ? { ...item, ...patch } : item));
+    this.setState({
+      ...this.state,
+      models: nextModels,
+    });
+  }
+
+  private patchModelTensorRt(key: string, patch: Partial<ModelTensorRtState>): void {
+    const trtInstalled = this.tensorRtManager.getEnvState().tensorrtInstalled;
+    const nextModels = this.state.models.map((item) => {
+      if (item.key !== key) return item;
+      const nextTrt = { ...item.tensorrt, ...patch };
+      return {
+        ...item,
+        tensorrt: nextTrt,
+        activeRuntime: this.computeActiveRuntime(
+          item.isCustom,
+          item.preferredRuntime,
+          nextTrt.status,
+          trtInstalled,
+        ),
+      };
+    });
     this.setState({
       ...this.state,
       models: nextModels,
