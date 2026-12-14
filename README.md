@@ -6,7 +6,7 @@
 
 <div align="center">
 
-[![Download for Windows: EXE installer, Windows x64, NVIDIA](.github/readme/download-windows.svg)](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe)
+[![Download for Windows: EXE installer, Windows x64, NVIDIA](.github/readme/download-windows.svg)](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe)&nbsp;&nbsp;[![Host with Docker: Docker Compose, Linux x64, NVIDIA](.github/readme/host-docker.svg)](#hosting-with-docker)
 
 </div>
 
