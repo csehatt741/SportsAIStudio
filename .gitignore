@@ -11,3 +11,4 @@ models/
 static/
 dist/
 logs/
+data/

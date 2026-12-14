@@ -1,0 +1,31 @@
+# Git & editor files
+.git
+.gitignore
+.vscode
+*.md
+
+# Local environments & caches
+.venv
+.pytest_cache
+__pycache__
+*.pyc
+*.pyo
+node_modules
+dist
+logs
+data
+
+# Secrets & local env overrides
+.env
+.env.*
+!.env.example
+
+# Desktop launcher (not part of container image)
+app/launcher
+
+# Local dev models & built static assets (built/provisioned cleanly in Docker)
+app/backend/models
+app/backend/src/sportsai_app/static
+app/backend/tests
+app/frontend/dist
+scripts

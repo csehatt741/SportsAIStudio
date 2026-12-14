@@ -61,6 +61,32 @@ jobs:
           $minLauncher = "${{ inputs.min_launcher_version || '0.1.0' }}"
           .\scripts\build-app.ps1 -MinLauncherVersion $minLauncher
 
+      - name: Prepare pinned Docker release files
+        run: |
+          $toml = Get-Content -Raw -Path app/backend/pyproject.toml
+          $match = [regex]::Match($toml, '(?m)^version\s*=\s*"([^"]+)"')
+          if (-not $match.Success) {
+            throw "Could not parse version from app/backend/pyproject.toml"
+          }
+          $pkgVersion = $match.Groups[1].Value
+
+          $compose = Get-Content -Raw -Path docker/docker-compose.yml
+          $pinned = [regex]::Replace(
+            $compose,
+            '(?m)^(\s*image:\s*ghcr\.io/[^:\r\n]+):latest\b',
+            "`$1:$pkgVersion"
+          )
+          if ($pinned -eq $compose) {
+            throw "Could not pin :latest image tag in docker-compose.yml"
+          }
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Resolve-Path dist/app) "docker-compose.yml"),
+            $pinned,
+            [System.Text.UTF8Encoding]::new($false)
+          )
+          Copy-Item -Path docker/.env.example -Destination dist/app/.env.example
+          Write-Host "Prepared dist/app/docker-compose.yml pinned to :$pkgVersion"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -79,3 +105,5 @@ jobs:
             dist/app/requirements.txt
             dist/app/requirements-tensorrt.txt
             dist/app/app-manifest.json
+            dist/app/docker-compose.yml
+            dist/app/.env.example

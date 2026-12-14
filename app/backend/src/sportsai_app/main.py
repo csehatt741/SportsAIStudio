@@ -11,6 +11,7 @@ import json
 import logging
 import numpy as np
 import queue
+import sys
 import threading
 import time
 import torch
@@ -35,6 +36,7 @@ from pydantic import BaseModel
 from pathlib import Path
 from rich.live import Live
 from rich.markup import escape as escape_markup
+from rich.text import Text
 from typing import Annotated, Any, TextIO
 
 from ultralytics.engine.results import Boxes
@@ -304,6 +306,7 @@ class Capabilities(BaseModel):
 
 load_dotenv()
 
+ENABLE_DASHBOARD = (os.getenv("ENABLE_DASHBOARD", str(sys.stdout.isatty())).lower() == "true")
 MODELS_FOLDER = optional_env_path("MODEL_PATH", default=constants.PROJECT_ROOT / "models").resolve()
 STATIC_FOLDER = optional_env_path("FRONTEND_DIST_PATH", default=constants.PACKAGE_ROOT / "static").resolve()
 LOGS_FOLDER = optional_env_path("LOGS_PATH", default=constants.PROJECT_ROOT / "logs").resolve()
@@ -366,6 +369,14 @@ if not (0 < EVENT_CLASS_SCORING_NMS_RADIUS):
   raise ValueError("'INFERENCE_EVENT_CLASS_SCORING_NMS_RADIUS' must be greather than 0")
 
 DASHBOARD_REFRESH_PER_SECOND = 1
+
+_app_logger = logging.getLogger("sportsai_app")
+if not ENABLE_DASHBOARD and not _app_logger.handlers:
+  _stdout_handler = logging.StreamHandler(sys.stdout)
+  _stdout_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", datefmt="%H:%M:%S"))
+  _app_logger.addHandler(_stdout_handler)
+  _app_logger.setLevel(logging.INFO)
+  _app_logger.propagate = False
 
 CLIENT_ADDRESS = os.getenv("CLIENT_ADDRESS")
 COOKIE_FILE = os.getenv("COOKIE_FILE")
@@ -453,10 +464,13 @@ class_results_cache = TTLCache(maxsize=10000, ttl=600)
 frame_batch_counter = 0
 
 def add_log_entry(message: str):
-  dashboard_state.logs.insert(0, f"[grey50]{datetime.now().strftime('%H:%M:%S')}[/] - {message}")
+  if ENABLE_DASHBOARD:
+    dashboard_state.logs.insert(0, f"[grey50]{datetime.now().strftime('%H:%M:%S')}[/] - {message}")
 
-  if len(dashboard_state.logs) > MAX_LOG_ENTRY_COUNT:
-    dashboard_state.logs = dashboard_state.logs[:MAX_LOG_ENTRY_COUNT]
+    if len(dashboard_state.logs) > MAX_LOG_ENTRY_COUNT:
+      dashboard_state.logs = dashboard_state.logs[:MAX_LOG_ENTRY_COUNT]
+  else:
+    _app_logger.info(Text.from_markup(message).plain)
 
 model_paths = {
   ModelType.SCENE_CLASS: SCENE_CLASS_MODEL,
@@ -533,13 +547,14 @@ async def lifespan(app: FastAPI):
   # Startup
   update_all_queue_state()
 
-  dashboard_thread = threading.Thread(
-    target=dashboard_worker,
-    daemon=True,
-    name="dashboard_worker"
-  )
+  if ENABLE_DASHBOARD:
+    dashboard_thread = threading.Thread(
+      target=dashboard_worker,
+      daemon=True,
+      name="dashboard_worker"
+    )
 
-  dashboard_thread.start()
+    dashboard_thread.start()
   yield
   # Shutdown
   shutdown_event.set()
