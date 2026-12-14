@@ -1,0 +1,66 @@
+name: sportsaistudio
+
+services:
+  app:
+    container_name: sportsaistudio-app
+    image: ghcr.io/csehatt741/sportsaistudio:latest
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        ENABLE_TENSORRT: ${ENABLE_TENSORRT:-true}
+    ports:
+      - "${SPORTSAI_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MODEL_PATH: /data/models
+      VIDEO_PATH: /data/videos
+      VIDEO_DETECTIONS_PATH: /data/detections
+      LOGS_PATH: /data/logs
+      ENABLE_DASHBOARD: "false"
+      AUTO_DOWNLOAD_MODELS: ${AUTO_DOWNLOAD_MODELS:-true}
+      AGENT_OLLAMA_HOST: ${AGENT_OLLAMA_HOST:-}
+    volumes:
+      - ${MODELS_HOST_PATH:-./data/models}:/data/models
+      - ${DETECTIONS_HOST_PATH:-./data/detections}:/data/detections
+      - ${LOGS_HOST_PATH:-./data/logs}:/data/logs
+      - ${VIDEO_HOST_PATH:-./data/videos}:/data/videos:ro
+      # Optional: mount a YouTube cookies.txt file and set COOKIE_FILE=/data/cookies.txt in .env
+      # - ./cookies.txt:/data/cookies.txt:ro
+    shm_size: "2gb"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  ollama:
+    container_name: sportsaistudio-ollama
+    image: ollama/ollama:latest
+    profiles: ["agent"]
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  ollama_data:
