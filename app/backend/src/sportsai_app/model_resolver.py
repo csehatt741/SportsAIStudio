@@ -25,7 +25,7 @@ def resolve_models(model_paths: dict[ModelType, Path | None]) -> ModelThresholds
 
   if errors:
     raise RuntimeError(
-      "Model setup failed (ensure models are downloaded via the SportsAI Studio Launcher):\n"
+      "Model setup failed (ensure models are downloaded via 'sportsai-models ensure' or the SportsAI Studio Launcher):\n"
       + "\n".join(f"  - {error}" for error in errors)
     )
 

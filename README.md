@@ -6,7 +6,7 @@
 
 <div align="center">
 
-[![Download for Windows: EXE installer, Windows x64, NVIDIA](.github/readme/download-windows.svg)](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe)
+[![Download for Windows: EXE installer, Windows x64, NVIDIA](.github/readme/download-windows.svg)](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe)&nbsp;&nbsp;[![Host with Docker: Docker Compose, Linux x64, NVIDIA](.github/readme/host-docker.svg)](#hosting-with-docker)
 
 </div>
 
@@ -49,7 +49,7 @@
 - **Backend:** Python 3.12, FastAPI, Uvicorn
 - **Computer Vision & Inference:** PyTorch, Ultralytics YOLO, ONNX Runtime (GPU), TensorRT (optional), OpenCV, PyAV
 - **AI Agent (optional):** Ollama (tool-calling conversational agent)
-- **Tooling:** `uv` (Python workspace & runtime provisioning), `pnpm` (Frontend & Launcher)
+- **Tooling:** `uv` (Python workspace & runtime provisioning), `pnpm` (Frontend & Launcher), Docker & Docker Compose (NVIDIA CUDA + TensorRT container hosting)
 
 ---
 
@@ -59,6 +59,7 @@
 SportsAIStudio/
 ├── .github/workflows/
 │   ├── release-app.yml       # Builds & publishes app-v* releases
+│   ├── release-docker.yml    # Builds & publishes CUDA + TensorRT Docker images to GHCR
 │   └── release-launcher.yml  # Builds & publishes launcher-v* releases (Latest)
 ├── app/
 │   ├── backend/              # FastAPI inference & agent backend (sportsai-app)
@@ -68,11 +69,17 @@ SportsAIStudio/
 │   │   └── src/
 │   └── launcher/             # Electron desktop launcher & updater
 │       └── src/
+├── docker/
+│   ├── Dockerfile            # Multi-stage CUDA 13.0 + TensorRT image (frontend + backend)
+│   ├── Dockerfile.dockerignore
+│   ├── docker-compose.yml    # GPU app stack + optional Ollama agent profile
+│   ├── .env.example          # Docker Compose environment template
+│   └── entrypoint.sh         # Container entrypoint (model bootstrap + server start)
 ├── scripts/
 │   ├── setup.ps1             # Windows dev setup (frontend + launcher + uv)
 │   ├── build-app.ps1         # Local app release build (dist/app)
 │   └── build-launcher.ps1    # Local launcher NSIS build (dist/launcher)
-└── pyproject.toml            # uv workspace configuration
+└── pyproject.toml            # uv workspace configuration (win32 + linux x86_64)
 ```
 
 ---
@@ -88,11 +95,67 @@ Runtime files are stored under `%LOCALAPPDATA%\SportsAIStudio\` (`app/`, `data/m
 
 ---
 
+## Hosting with Docker
+
+SportsAI Studio can also be hosted as a Linux container with NVIDIA GPU acceleration (CUDA 13.0, ONNX Runtime GPU, and TensorRT included by default).
+
+### Prerequisites
+
+- **Docker Engine** with **Docker Compose v2**
+- **NVIDIA GPU** with a compatible driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
+
+### Quickstart
+
+1. Download `docker-compose.yml` and `.env.example` from a [SportsAI Studio](https://github.com/csehatt741/SportsAIStudio/releases) GitHub Release (or clone this repository and `cd docker`), copy `.env.example` to `.env`, and configure your host storage paths (`VIDEO_HOST_PATH`, `MODELS_HOST_PATH`, `DETECTIONS_HOST_PATH`, `LOGS_HOST_PATH`):
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Start the application (pulling the published GHCR image, or add `--build` to build locally):
+
+   ```bash
+   docker compose up -d
+   ```
+
+   On first startup, the container runs `sportsai-models ensure` to download and SHA-256 verify the 7 required ONNX models (~260 MB) into `MODELS_HOST_PATH` (`/data/models`), then starts FastAPI on port `8000` (configurable via `SPORTSAI_PORT`).
+
+3. Open `http://localhost:8000` in your browser (or check `http://localhost:8000/health`).
+
+### Optional: Conversational AI Agent (Ollama)
+
+- **Run Ollama in Docker** using the `agent` Compose profile (starts `ollama/ollama` with GPU access; `app` automatically detects `http://ollama:11434` when `AGENT_OLLAMA_HOST` is unset):
+
+  ```bash
+  docker compose --profile agent up -d
+  ```
+
+- **Use an existing host Ollama instance:** set `AGENT_OLLAMA_HOST=http://host.docker.internal:11434` in `.env` and restart with `docker compose up -d`.
+
+### Optional: TensorRT Engine Export in Docker
+
+TensorRT is pre-installed in the CUDA image. To export an ONNX model in `/data/models` to a TensorRT engine for your container's GPU:
+
+```bash
+docker compose run --rm app python -m sportsai_app.inference.tensorrt_export /data/models/person_detection.onnx --batch-size 16 --fp16
+```
+
+Then set the corresponding `INFERENCE_*_MODEL` variable in `.env` (for example `INFERENCE_PERSON_DETECTION_MODEL=person_detection_b16_fp16.engine`) and restart (`docker compose up -d`). The startup bootstrap automatically respects custom/TensorRT model overrides.
+
+### Prebuilt Images
+
+Prebuilt images are published to GitHub Container Registry on every `app-v*` release:
+
+- `ghcr.io/csehatt741/sportsaistudio:X.Y.Z`
+- `ghcr.io/csehatt741/sportsaistudio:latest`
+
+---
+
 ## Development
 
 ### Prerequisites
 
-- **OS:** Windows (configured for `win32` with CUDA 13.0 PyTorch wheels)
+- **OS:** Windows (dev & desktop launcher) or Linux x86_64 (Docker container hosting); `uv.lock` pins CUDA 13.0 wheels for both platforms
 - **Python:** 3.12 (managed via [`uv`](https://docs.astral.sh/uv/))
 - **Node.js (22+) & pnpm:** For building and running the frontend and launcher
 - **Ollama (optional):** Running locally if you want to use the conversational agent
@@ -130,7 +193,7 @@ Push-Location app/launcher; pnpm dev:local; Pop-Location
 
 **Option B — Backend + Vite dev server separately (with HMR):**
 
-> **Note:** Model downloads are managed by the launcher. Run Option A (`pnpm dev:local`) once (or place models in `MODEL_PATH` and set `INFERENCE_*_MODEL` in `app/backend/.env`) before starting FastAPI standalone.
+> **Note:** Model downloads can be run via `uv run sportsai-models ensure` (or via the launcher in Option A), or by placing models in `MODEL_PATH` and setting `INFERENCE_*_MODEL` in `app/backend/.env` before starting FastAPI standalone.
 
 1. **Start the Backend** (from `app/backend` or with the workspace `.venv` activated):
 
@@ -165,5 +228,5 @@ The **App** (`app/backend` + `app/frontend`) and **Launcher** (`app/launcher`) h
   ```
 
 - **Publish Releases:**
-  - **App (`app-v*`):** Bump `version` in `app/backend/pyproject.toml`, commit, and push tag `app-vX.Y.Z` (triggers `Release App`, `make_latest: false`).
+  - **App (`app-v*`):** Bump `version` in `app/backend/pyproject.toml`, commit, and push tag `app-vX.Y.Z` (triggers `Release App`, `make_latest: false`, attaching a version-pinned `docker-compose.yml` for `:X.Y.Z` and `.env.example`, and `Release Docker` to publish `ghcr.io/csehatt741/sportsaistudio:X.Y.Z` and `:latest`).
   - **Launcher (`launcher-v*`):** Bump `version` in `app/launcher/package.json`, commit, and push tag `launcher-vX.Y.Z` (triggers `Release Launcher`, `make_latest: true`).
