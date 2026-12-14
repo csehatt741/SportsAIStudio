@@ -1,6 +1,6 @@
 [project]
 name = "sportsai-app"
-version = "0.1.0"
+version = "0.2.0"
 description = "FastAPI inference backend for the SportsAI Studio app."
 requires-python = "==3.12.*"
 dependencies = [
