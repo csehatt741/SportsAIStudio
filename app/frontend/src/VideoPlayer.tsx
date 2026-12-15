@@ -83,7 +83,7 @@ interface VideoPlayerParams {
 }
 
 // Size of the player until a video's metadata is loaded
-const EMPTY_PLAYER_SIZE = { Width: 960, Height: 540 };
+const EMPTY_PLAYER_SIZE = { Width: 1280, Height: 720 };
 
 const PRELOAD_DETECTIONS_INTERVALL_SECONDS = 10
 const FRAME_DIFF_THRESHOLD = 0.05;

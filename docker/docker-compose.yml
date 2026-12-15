@@ -20,7 +20,6 @@ services:
       VIDEO_DETECTIONS_PATH: /data/detections
       LOGS_PATH: /data/logs
       ENABLE_DASHBOARD: "false"
-      AUTO_DOWNLOAD_MODELS: ${AUTO_DOWNLOAD_MODELS:-true}
       AGENT_OLLAMA_HOST: ${AGENT_OLLAMA_HOST:-}
     volumes:
       - ${MODELS_HOST_PATH:-./data/models}:/data/models

@@ -33,15 +33,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     VIDEO_PATH=/data/videos \
     VIDEO_DETECTIONS_PATH=/data/detections \
     LOGS_PATH=/data/logs \
-    ENABLE_DASHBOARD=false \
-    AUTO_DOWNLOAD_MODELS=true \
-    INFERENCE_SCENE_CLASS_MODEL=scene_class.onnx \
-    INFERENCE_EVENT_CLASS_MODEL=event_class.onnx \
-    INFERENCE_PERSON_DETECTION_MODEL=person_detection.onnx \
-    INFERENCE_PERSON_TRACK_REID_MODEL=person_track.onnx \
-    INFERENCE_PERSON_CLASS_MODEL=person_class.onnx \
-    INFERENCE_JERSEY_NUM_REGION_DETECTION_MODEL=jersey_num_region_detection.onnx \
-    INFERENCE_JERSEY_NUM_CLASS_MODEL=jersey_num_class.onnx
+    ENABLE_DASHBOARD=false
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \

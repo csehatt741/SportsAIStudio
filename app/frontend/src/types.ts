@@ -32,8 +32,36 @@ export type ModelStatus =
   | "custom-missing"
   | "error";
 
+export type ModelRuntime = "onnx" | "tensorrt";
+export type ActiveModelRuntime = "onnx" | "tensorrt" | "custom";
+export type TensorRtEngineStatus = "none" | "queued" | "exporting" | "ready" | "stale" | "error";
+
+export type ModelTensorRtState = {
+  status: TensorRtEngineStatus;
+  engineFile: string | null;
+  enginePath: string | null;
+  engineSize: number | null;
+  batchSize: number;
+  builtBatchSize: number | null;
+  fp16: boolean;
+  builtFp16: boolean | null;
+  staleReason: string | null;
+  errorMessage: string | null;
+};
+
+export type TensorRtEnvironmentState = {
+  probed: boolean;
+  probing: boolean;
+  cudaAvailable: boolean;
+  gpuName: string | null;
+  tensorrtInstalled: boolean;
+  tensorrtVersion: string | null;
+  exporting: boolean;
+  errorMessage: string | null;
+};
+
 export type ModelItemState = {
-  key: string;
+  type: string;
   fileName: string;
   resolvedPath: string;
   expectedSize: number | null;
@@ -41,6 +69,9 @@ export type ModelItemState = {
   percent: number | null;
   isCustom: boolean;
   status: ModelStatus;
+  preferredRuntime: ModelRuntime;
+  activeRuntime: ActiveModelRuntime;
+  tensorrt: ModelTensorRtState;
   errorMessage: string | null;
 };
 
@@ -51,6 +82,7 @@ export type ModelsState = {
   downloading: boolean;
   allReady: boolean;
   models: ModelItemState[];
+  tensorrt: TensorRtEnvironmentState;
   errorMessage: string | null;
 };
 

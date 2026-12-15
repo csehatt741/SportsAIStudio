@@ -95,7 +95,7 @@ export class BackendHost {
     }
   }
 
-  async start(openBrowserOnReady = true, extraEnvOverrides?: Record<string, string>): Promise<void> {
+  async start(openBrowserOnReady = true): Promise<void> {
     if (this.ptyProcess) {
       return;
     }
@@ -117,7 +117,7 @@ export class BackendHost {
         env[k] = v;
       }
     }
-    Object.assign(env, launchSpec.extraEnv, extraEnvOverrides);
+    Object.assign(env, launchSpec.extraEnv);
     env.FORCE_COLOR = "1";
     env.PYTHONUTF8 = "1";
     env.TERM = "xterm-256color";
@@ -154,7 +154,7 @@ export class BackendHost {
       }
     });
 
-    // Poll /health while process is alive (handles cold PyTorch imports and first-run model downloads)
+    // Poll /health while process is alive (handles cold PyTorch imports)
     while (!exited && !this.stopping && this.ptyProcess === proc) {
       try {
         const response = await fetch(`${url}/health`, {

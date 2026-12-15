@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Badge, Box, Button, Flex, HStack, Progress, Text } from "@chakra-ui/react";
 import type { BackendStatus, LauncherState } from "@shared/ipc";
-import { formatBytes, ModelsPanel } from "./ModelsPanel";
 import { TerminalView, type TerminalViewHandle } from "./TerminalView";
 
 const STATUS_META: Record<BackendStatus, { label: string; dotColor: string }> = {
@@ -16,7 +15,6 @@ export function App() {
   const [state, setState] = useState<LauncherState | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [showModelsPanel, setShowModelsPanel] = useState(false);
   const terminalRef = useRef<TerminalViewHandle | null>(null);
 
   useEffect(() => {
@@ -41,29 +39,8 @@ export function App() {
   const isRunning = status === "running";
   const isStarting = status === "starting";
   const isUpdating = status === "updating";
-  const isModelsDownloading = state?.models.downloading ?? false;
-  const isTensorRtExporting = state?.models.tensorrt.exporting ?? false;
-  const isTensorRtInstalling = state?.models.tensorrt.installingRuntime ?? false;
-  const isActionDisabled =
-    busyAction !== null || isUpdating || isModelsDownloading || isTensorRtExporting || isTensorRtInstalling;
-
-  const modelsList = state?.models.models ?? [];
-  const totalModels = modelsList.length;
-  const readyModels = modelsList.filter((m) => m.status === "valid" || m.status === "custom-ok").length;
-  const downloadableModels = modelsList.filter(
-    (m) => !m.isCustom && (m.status === "missing" || m.status === "invalid" || m.status === "error"),
-  );
-  const hasModelError = modelsList.some((m) => m.status === "error" || m.status === "custom-missing");
-  const missingDownloadBytes = downloadableModels.reduce((sum, m) => sum + (m.expectedSize ?? 0), 0);
-
-  const modelsDotColor =
-    totalModels === 0
-      ? "#6b7280"
-      : hasModelError
-        ? "#ef4444"
-        : isModelsDownloading || state?.models.checking || downloadableModels.length > 0
-          ? "#eab308"
-          : "#22c55e";
+  const isTensorRtInstalling = state?.tensorrt.installingRuntime ?? false;
+  const isActionDisabled = busyAction !== null || isUpdating || isTensorRtInstalling;
 
   const statusMeta = STATUS_META[status];
 
@@ -155,22 +132,6 @@ export function App() {
             onClick={() => void window.launcher.openBrowser()}
           >
             Open in Browser
-          </Button>
-
-          <Button
-            size="xs"
-            variant={showModelsPanel ? "subtle" : "outline"}
-            colorPalette={showModelsPanel ? "blue" : "gray"}
-            onClick={() => {
-              const nextOpen = !showModelsPanel;
-              setShowModelsPanel(nextOpen);
-              if (nextOpen && !state?.models.downloading && !state?.models.checking) {
-                void window.launcher.checkModels(false);
-              }
-            }}
-          >
-            <Box w="7px" h="7px" rounded="full" bg={modelsDotColor} />
-            Models{totalModels > 0 ? ` (${readyModels}/${totalModels})` : ""}
           </Button>
 
           <Button
@@ -278,38 +239,41 @@ export function App() {
         </Flex>
       )}
 
-      {!showModelsPanel && !isModelsDownloading && downloadableModels.length > 0 && (
-        <Flex
-          align="center"
-          justify="space-between"
-          gap={3}
-          px={3.5}
-          py={2}
-          bg="#2b2111"
-          color="orange.100"
-          borderBottomWidth="1px"
-          borderColor="#262b38"
-          fontSize="12.5px"
-        >
-          <Text>
-            {downloadableModels.length} of {totalModels} models need to be downloaded (
-            {formatBytes(missingDownloadBytes)}).
-          </Text>
-          <HStack gap={1.5}>
-            <Button size="xs" variant="outline" onClick={() => setShowModelsPanel(true)}>
-              View Details
-            </Button>
+      {state?.tensorrt.probed &&
+        state.tensorrt.cudaAvailable &&
+        !state.tensorrt.tensorrtInstalled &&
+        state.tensorrt.canInstallRuntime && (
+          <Flex
+            align="center"
+            justify="space-between"
+            gap={3}
+            px={3.5}
+            py={2}
+            bg="#0f292a"
+            color="teal.100"
+            borderBottomWidth="1px"
+            borderColor="#262b38"
+            fontSize="12.5px"
+          >
+            <Text>
+              Optional TensorRT runtime available for{" "}
+              <Text as="span" fontWeight="bold">
+                {state.tensorrt.gpuName ?? "your NVIDIA GPU"}
+              </Text>
+              .
+            </Text>
             <Button
               size="xs"
-              colorPalette="blue"
+              colorPalette="teal"
               disabled={isActionDisabled}
-              onClick={() => void runAction("ensure-models", () => window.launcher.ensureModels())}
+              onClick={() =>
+                void runAction("install-tensorrt", () => window.launcher.installTensorRt())
+              }
             >
-              Download Models
+              {isTensorRtInstalling ? "Installing..." : "Install TensorRT"}
             </Button>
-          </HStack>
-        </Flex>
-      )}
+          </Flex>
+        )}
 
       {state?.progress && state.progress.stage !== "ready" && (
         <Flex
@@ -325,8 +289,8 @@ export function App() {
           fontSize="12.5px"
         >
           <Text truncate>{state.progress.message}</Text>
-          <HStack gap={2.5} flexShrink={0}>
-            {state.progress.percent !== null && (
+          {state.progress.percent !== null && (
+            <HStack gap={2.5} flexShrink={0}>
               <Progress.Root
                 value={state.progress.percent}
                 size="xs"
@@ -337,28 +301,8 @@ export function App() {
                   <Progress.Range />
                 </Progress.Track>
               </Progress.Root>
-            )}
-            {state.progress.target === "models" && isModelsDownloading && (
-              <Button
-                size="xs"
-                colorPalette="red"
-                variant="solid"
-                onClick={() => void window.launcher.cancelModelsDownload()}
-              >
-                Cancel
-              </Button>
-            )}
-            {state.progress.target === "tensorrt" && isTensorRtExporting && (
-              <Button
-                size="xs"
-                colorPalette="red"
-                variant="solid"
-                onClick={() => void window.launcher.cancelTensorRtExport()}
-              >
-                Cancel
-              </Button>
-            )}
-          </HStack>
+            </HStack>
+          )}
         </Flex>
       )}
 
@@ -378,26 +322,6 @@ export function App() {
         >
           <Text>{state.errorMessage}</Text>
         </Flex>
-      )}
-
-      {showModelsPanel && state && (
-        <ModelsPanel
-          modelsState={state.models}
-          disabled={isActionDisabled}
-          backendActive={isRunning || isStarting}
-          onClose={() => setShowModelsPanel(false)}
-          onCheckModels={() => void window.launcher.checkModels(true)}
-          onEnsureModels={(keys) => void window.launcher.ensureModels(keys)}
-          onCancelDownload={() => void window.launcher.cancelModelsDownload()}
-          onOpenModelsDir={() => void window.launcher.openModelsDir()}
-          onInstallTensorRt={() => void window.launcher.installTensorRt()}
-          onExportTensorRt={(keys) => void window.launcher.exportModelsTensorRt(keys)}
-          onCancelTensorRtExport={() => void window.launcher.cancelTensorRtExport()}
-          onSetTensorRtFp16={(fp16) => void window.launcher.setTensorRtFp16(fp16)}
-          onSetModelRuntime={(key, runtime) => void window.launcher.setModelRuntime(key, runtime)}
-          onDeleteTensorRtEngine={(key) => void window.launcher.deleteTensorRtEngine(key)}
-          onRestartBackend={() => void runAction("restart", () => window.launcher.restartBackend())}
-        />
       )}
 
       <Flex as="main" direction="column" flex={1} minH={0} bg="#0b0d12">

@@ -19,10 +19,16 @@ function App() {
     readyCount,
     totalCount,
     isBusy: isModelsBusy,
+    isExporting: isModelsExporting,
     requestError: modelsRequestError,
     checkModels,
     ensureModels,
     cancelDownload,
+    exportTensorRt,
+    cancelTensorRtExport,
+    setModelTensorRtFp16,
+    setModelRuntime,
+    deleteTensorRtEngine,
   } = useModels();
 
   // Close the setup popup when playback starts, reopen it when playback stops
@@ -87,6 +93,7 @@ function App() {
             modelsReadyCount={readyCount}
             modelsTotalCount={totalCount}
             isModelsDownloading={isModelsDownloading}
+            isModelsExporting={isModelsExporting}
             onOpenModels={handleOpenModels}
           />
         }
@@ -101,6 +108,11 @@ function App() {
             onCheckModels={() => void checkModels(true)}
             onEnsureModels={() => void ensureModels()}
             onCancelDownload={() => void cancelDownload()}
+            onExportTensorRt={(modelTypes) => void exportTensorRt(modelTypes)}
+            onCancelTensorRtExport={() => void cancelTensorRtExport()}
+            onSetModelTensorRtFp16={(modelType, fp16) => void setModelTensorRtFp16(modelType, fp16)}
+            onSetModelRuntime={(modelType, runtime) => void setModelRuntime(modelType, runtime)}
+            onDeleteTensorRtEngine={(modelType) => void deleteTensorRtEngine(modelType)}
           />
         }
       />

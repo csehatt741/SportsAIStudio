@@ -9,21 +9,34 @@ from fastapi import HTTPException
 import httpx
 import pytest
 
+from sportsai_model.manifest import Manifest, ModelManifest, ModelType
+
 from sportsai_app.services import model_manager as mm_module
 from sportsai_app.services.model_manager import ModelItemStatus, ModelManager
 
 
-def _make_manifest(files: dict[str, bytes] | None = None) -> dict:
+_TEST_BATCH_SIZES: dict[ModelType, int] = {
+  ModelType.SCENE_CLASS: 4,
+  ModelType.EVENT_CLASS: 1,
+  ModelType.PERSON_DETECTION: 16,
+  ModelType.PERSON_TRACK: 16,
+  ModelType.PERSON_CLASS: 16,
+  ModelType.JERSEY_NUM_REGION_DETECTION: 16,
+  ModelType.JERSEY_NUM_CLASS: 16,
+}
+
+
+def _make_manifest(files: dict[str, bytes] | None = None) -> Manifest:
   files = files or {}
-  models = {}
-  key_by_file = {
-    "scene_class.onnx": "sceneClass",
-    "event_class.onnx": "eventClass",
-    "person_detection.onnx": "personDetection",
-    "person_track.onnx": "personTrack",
-    "person_class.onnx": "personClass",
-    "jersey_num_region_detection.onnx": "jerseyNumRegionDetection",
-    "jersey_num_class.onnx": "jerseyNumClass",
+  models: dict[ModelType, ModelManifest] = {}
+  type_by_file = {
+    "scene_class.onnx": ModelType.SCENE_CLASS,
+    "event_class.onnx": ModelType.EVENT_CLASS,
+    "person_detection.onnx": ModelType.PERSON_DETECTION,
+    "person_track.onnx": ModelType.PERSON_TRACK,
+    "person_class.onnx": ModelType.PERSON_CLASS,
+    "jersey_num_region_detection.onnx": ModelType.JERSEY_NUM_REGION_DETECTION,
+    "jersey_num_class.onnx": ModelType.JERSEY_NUM_CLASS,
   }
   from sportsai_model.models.event_class_model import EVENT_CLASS_OUTPUT_REPLAY, EVENT_CLASS_OUTPUT_SCORING
   from sportsai_model.models.jersey_num_class_model import (
@@ -38,37 +51,35 @@ def _make_manifest(files: dict[str, bytes] | None = None) -> dict:
   )
   from sportsai_model.models.scene_class_model import SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE
 
-  thresholds_by_key = {
-    "sceneClass": {SCENE_CLASS_OUTPUT_SCENE: [0.5], SCENE_CLASS_OUTPUT_CUT: [0.5]},
-    "eventClass": {EVENT_CLASS_OUTPUT_REPLAY: 0.5, EVENT_CLASS_OUTPUT_SCORING: 0.5},
-    "personClass": {
+  thresholds_by_type = {
+    ModelType.SCENE_CLASS: {SCENE_CLASS_OUTPUT_SCENE: [0.5], SCENE_CLASS_OUTPUT_CUT: [0.5]},
+    ModelType.EVENT_CLASS: {EVENT_CLASS_OUTPUT_REPLAY: 0.5, EVENT_CLASS_OUTPUT_SCORING: 0.5},
+    ModelType.PERSON_CLASS: {
       PERSON_CLASS_OUTPUT_TYPE: [0.5],
       PERSON_CLASS_OUTPUT_SIDE: [0.5],
       PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE: 0.5,
     },
-    "jerseyNumClass": {
+    ModelType.JERSEY_NUM_CLASS: {
       JERSEY_NUM_CLASS_OUTPUT_DIGIT_10: [0.5],
       JERSEY_NUM_CLASS_OUTPUT_DIGIT_1: [0.5],
       JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH: [0.5],
     },
   }
-  for file_name, key in key_by_file.items():
+  for file_name, model_type in type_by_file.items():
     data = files.get(file_name, f"default-{file_name}".encode())
-    entry = {
-      "file": file_name,
-      "size": len(data),
-      "sha256": hashlib.sha256(data).hexdigest(),
-    }
-    if key in thresholds_by_key:
-      entry["thresholds"] = thresholds_by_key[key]
-    models[key] = entry
-  return {
-    "version": "0.1",
-    "tag": "models-v0.1",
-    "repository": "example/repo",
-    "base_url": "https://example.test/models/",
-    "models": models,
-  }
+    models[model_type] = ModelManifest(
+      file=file_name,
+      size=len(data),
+      sha256=hashlib.sha256(data).hexdigest(),
+      thresholds=thresholds_by_type.get(model_type),
+    )
+  return Manifest(
+    version="0.1",
+    tag="models-v0.1",
+    repository="example/repo",
+    base_url="https://example.test/models/",
+    models=models,
+  )
 
 
 def _mock_client_factory(payloads: dict[str, bytes]):
@@ -152,6 +163,7 @@ def test_inspect_statuses_and_verified_cache(tmp_path: Path, monkeypatch: pytest
 
   manager.initialise(
     models_dir=tmp_path,
+    batch_sizes=_TEST_BATCH_SIZES,
     model_overrides={
       mm_module.ModelType.PERSON_DETECTION: custom_ok,
       mm_module.ModelType.PERSON_TRACK: custom_missing,
@@ -164,7 +176,7 @@ def test_inspect_statuses_and_verified_cache(tmp_path: Path, monkeypatch: pytest
 
   state = manager.inspect(force=False)
   assert load_manifest_calls == 1
-  by_key = {m.key: m for m in state.models}
+  by_key = {m.type: m for m in state.models}
 
   assert state.all_ready is False
   assert by_key["sceneClass"].status == ModelItemStatus.VALID
@@ -207,6 +219,7 @@ def test_start_ensure_downloads_missing_and_invalid(tmp_path: Path, monkeypatch:
   manager = ModelManager(client_factory=_mock_client_factory(payloads))
   manager.initialise(
     models_dir=tmp_path,
+    batch_sizes=_TEST_BATCH_SIZES,
     model_overrides={mm_module.ModelType.PERSON_DETECTION: custom_engine},
   )
 
@@ -220,7 +233,7 @@ def test_start_ensure_downloads_missing_and_invalid(tmp_path: Path, monkeypatch:
   assert state.downloading is False
   assert state.all_ready is True
   assert state.error_message is None
-  by_key = {m.key: m for m in state.models}
+  by_key = {m.type: m for m in state.models}
   assert by_key["sceneClass"].status == ModelItemStatus.VALID
   assert by_key["eventClass"].status == ModelItemStatus.VALID
   assert by_key["personDetection"].status == ModelItemStatus.CUSTOM_OK
@@ -246,13 +259,13 @@ def test_start_ensure_checksum_mismatch_sets_error(tmp_path: Path, monkeypatch: 
   served["scene_class.onnx"] = b"tampered-scene-bytes"
 
   manager = ModelManager(client_factory=_mock_client_factory(served))
-  manager.initialise(models_dir=tmp_path)
+  manager.initialise(models_dir=tmp_path, batch_sizes=_TEST_BATCH_SIZES)
 
   assert manager.start_ensure() is True
   manager.wait_for_download(timeout=5.0)
 
   state = manager.get_state()
-  by_key = {m.key: m for m in state.models}
+  by_key = {m.type: m for m in state.models}
   assert state.downloading is False
   assert state.all_ready is False
   assert by_key["sceneClass"].status == ModelItemStatus.ERROR
@@ -309,7 +322,7 @@ def test_cancel_download_aborts_and_allows_retry(tmp_path: Path, monkeypatch: py
     return httpx.Client(transport=httpx.MockTransport(handler))
 
   manager = ModelManager(client_factory=factory)
-  manager.initialise(models_dir=tmp_path)
+  manager.initialise(models_dir=tmp_path, batch_sizes=_TEST_BATCH_SIZES)
 
   assert manager.start_ensure() is True
   assert started_streaming.wait(timeout=5.0)
@@ -319,7 +332,7 @@ def test_cancel_download_aborts_and_allows_retry(tmp_path: Path, monkeypatch: py
   manager.wait_for_download(timeout=5.0)
 
   state = manager.get_state()
-  by_key = {m.key: m for m in state.models}
+  by_key = {m.type: m for m in state.models}
   assert state.downloading is False
   assert by_key["sceneClass"].status == ModelItemStatus.MISSING
   assert not (tmp_path / "scene_class.onnx").exists()
@@ -413,7 +426,7 @@ def test_models_endpoints_and_analyse_guards(tmp_path: Path, monkeypatch: pytest
   import sportsai_app.main as main_mod
 
   main_mod.model_manager = ModelManager(client_factory=_mock_client_factory(payloads))
-  main_mod.model_manager.initialise(models_dir=tmp_path)
+  main_mod.model_manager.initialise(models_dir=tmp_path, batch_sizes=_TEST_BATCH_SIZES)
 
   try:
     # GET /models -> missing models, all_ready=False
@@ -443,7 +456,7 @@ def test_models_endpoints_and_analyse_guards(tmp_path: Path, monkeypatch: pytest
     assert isinstance(check_body, main_mod.ModelsStateResponse)
     assert check_body.all_ready is True
 
-    # POST /models/cancel returns cleanly when idle
+    # POST /models/ensure/cancel returns cleanly when idle
     assert main_mod.cancel_models_download() is None
     assert main_mod.get_models().downloading is False
 
