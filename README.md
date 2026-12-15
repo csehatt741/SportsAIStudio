@@ -37,10 +37,11 @@
 
 ### In-App Model Management
 - **On-Demand Model Verification & Download:** Open the **Models** panel directly in the web app to inspect per-model status, re-verify SHA-256 checksums, and download or cancel missing/invalid ONNX models. Video analysis is blocked until all required models are available on disk.
+- **TensorRT Export & Runtime Switching:** When an NVIDIA CUDA GPU and the TensorRT runtime are available, export all or individual models to FP16/FP32 TensorRT engines directly from the **Models** popup (with live status, export terminal logs, and cancellation), delete engines, and switch each model independently between ONNX and TensorRT without restarting the backend (changes take effect on the next video analysis and persist in `MODEL_PATH/model-settings.json`).
 
 ### Desktop Launcher & Auto-Updates
 - **One-Click Hosting:** Installs and runs the FastAPI backend (which serves the built web UI), opens the app in your default browser, and streams the live backend terminal dashboard inside the launcher window.
-- **Model Management & TensorRT Export:** Automatically verifies and downloads required ONNX models from GitHub Releases before starting the backend, with a built-in **Models** panel to inspect per-model status, re-verify SHA-256 checksums, download or cancel on demand, install the optional TensorRT runtime via `uv`, export models to FP16/FP32 TensorRT engines (while the backend is stopped), switch each model independently between ONNX and TensorRT, and respect custom `INFERENCE_*_MODEL` overrides.
+- **Optional TensorRT Runtime Setup:** Detects NVIDIA CUDA GPUs and lets you install the optional TensorRT Python runtime via `uv` directly from the launcher (preserving it across app updates); model downloading, TensorRT engine export, and runtime switching are handled in the web app's **Models** popup.
 - **Independent Updates & Rollback:** Checks GitHub Releases separately for launcher updates (`launcher-v*`) and app updates (`app-v*`), reusing a persistent `uv` wheel cache so heavy ML dependencies are not re-downloaded on every update, with 1-click rollback to the previous app version.
 
 ---
@@ -77,7 +78,7 @@ SportsAIStudio/
 │   ├── Dockerfile.dockerignore
 │   ├── docker-compose.yml    # GPU app stack + optional Ollama agent profile
 │   ├── .env.example          # Docker Compose environment template
-│   └── entrypoint.sh         # Container entrypoint (model bootstrap + server start)
+│   └── entrypoint.sh         # Container entrypoint (directory setup, Ollama detection, server start)
 ├── scripts/
 │   ├── setup.ps1             # Windows dev setup (frontend + launcher + uv)
 │   ├── build-app.ps1         # Local app release build (dist/app)
@@ -91,8 +92,8 @@ SportsAIStudio/
 
 1. Download [**SportsAIStudio-Launcher-Setup.exe**](https://github.com/csehatt741/SportsAIStudio/releases/latest/download/SportsAIStudio-Launcher-Setup.exe) (Windows x64, NVIDIA) and run the installer.
    > **Note:** The prototype installer is currently unsigned, so Windows SmartScreen may show *"Windows protected your PC"*. Click **More info** → **Run anyway** to proceed.
-2. Launch **SportsAI Studio**. On first run, the launcher installs the latest `app-v*` release using its bundled `uv` runtime, downloads and verifies the required ONNX models, starts FastAPI, and opens the web app in your default browser.
-3. Optional: click **Models** in the launcher to inspect/re-verify model files, install TensorRT and export models to TensorRT engines (stop the backend first), or toggle each model between ONNX and TensorRT. Click **Config** to customize settings (such as `VIDEO_PATH`, `COOKIE_FILE`, `AGENT_OLLAMA_HOST`, `INFERENCE_*_BATCH_SIZE`, or custom `INFERENCE_*_MODEL` overrides), then click **Restart**.
+2. Launch **SportsAI Studio**. On first run, the launcher installs the latest `app-v*` release using its bundled `uv` runtime, starts FastAPI, and opens the web app in your default browser.
+3. Open **Models** in the web app to download and verify the required ONNX models. Optional: click **Install TensorRT** in the launcher (on NVIDIA GPUs) to install the TensorRT runtime, then export models to TensorRT engines and toggle each model between ONNX and TensorRT from the web app's **Models** popup. Click **Config** in the launcher to customize settings (such as `VIDEO_PATH`, `COOKIE_FILE`, `AGENT_OLLAMA_HOST`, `INFERENCE_*_BATCH_SIZE`, or custom `INFERENCE_*_MODEL` overrides), then click **Restart**.
 
 Runtime files are stored under `%LOCALAPPDATA%\SportsAIStudio\` (`app/`, `data/models/`, `data/detections/`, `config/app.env`, `config/launcher-settings.json`, `logs/error.log`, and `uv-cache/`). By default, `VIDEO_PATH` points to your Windows `Videos` folder.
 
@@ -121,9 +122,9 @@ SportsAI Studio can also be hosted as a Linux container with NVIDIA GPU accelera
    docker compose up -d
    ```
 
-   On first startup, the container runs `sportsai-models ensure` to download and SHA-256 verify the 7 required ONNX models (~260 MB) into `MODELS_HOST_PATH` (`/data/models`), then starts FastAPI on port `8000` (configurable via `SPORTSAI_PORT`).
+   FastAPI starts on port `8000` (configurable via `SPORTSAI_PORT`).
 
-3. Open `http://localhost:8000` in your browser (or check `http://localhost:8000/health`).
+3. Open `http://localhost:8000` in your browser (or check `http://localhost:8000/health`), then open the **Models** popup in the web UI to download and SHA-256 verify the 7 required ONNX models (~260 MB) into `MODELS_HOST_PATH` (`/data/models`).
 
 ### Optional: Conversational AI Agent (Ollama)
 
@@ -137,13 +138,15 @@ SportsAI Studio can also be hosted as a Linux container with NVIDIA GPU accelera
 
 ### Optional: TensorRT Engine Export in Docker
 
-TensorRT is pre-installed in the CUDA image. To export an ONNX model in `/data/models` to a TensorRT engine for your container's GPU:
+TensorRT is pre-installed in the CUDA image. Open the **Models** popup in the web UI (`http://localhost:8000`) to choose FP16/FP32 precision per model, export models to TensorRT engines for your container's GPU, and switch each model between ONNX and TensorRT—engines and preferences (`model-settings.json`) persist automatically in `MODELS_HOST_PATH` (`/data/models`).
+
+You can also export a model manually from the CLI:
 
 ```bash
-docker compose run --rm app python -m sportsai_app.inference.tensorrt_export /data/models/person_detection.onnx --batch-size 16 --fp16
+docker compose run --rm app python -m sportsai_app.inference.tensorrt_export --model /data/models/person_detection.onnx --batch-size 16 --fp16
 ```
 
-Then set the corresponding `INFERENCE_*_MODEL` variable in `.env` (for example `INFERENCE_PERSON_DETECTION_MODEL=person_detection_b16_fp16.engine`) and restart (`docker compose up -d`). The startup bootstrap automatically respects custom/TensorRT model overrides.
+Then set the corresponding `INFERENCE_*_MODEL` variable in `.env` (for example `INFERENCE_PERSON_DETECTION_MODEL=person_detection_b16_fp16.engine`) and restart (`docker compose up -d`).
 
 ### Prebuilt Images
 
@@ -196,7 +199,7 @@ Push-Location app/launcher; pnpm dev:local; Pop-Location
 
 **Option B — Backend + Vite dev server separately (with HMR):**
 
-> **Note:** Missing ONNX models can be downloaded directly from the web app's **Models** panel, via `uv run sportsai-models ensure`, or via the launcher in Option A (or by placing custom models in `MODEL_PATH` and setting `INFERENCE_*_MODEL` in `app/backend/.env`).
+> **Note:** Missing ONNX models can be downloaded directly from the web app's **Models** panel (or by placing custom models in `MODEL_PATH` and setting `INFERENCE_*_MODEL` in `app/backend/.env`).
 
 1. **Start the Backend** (from `app/backend` or with the workspace `.venv` activated):
 

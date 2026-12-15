@@ -29,7 +29,7 @@ from dotenv import load_dotenv
 from enum import StrEnum
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from itertools import batched
 from logging.handlers import RotatingFileHandler
@@ -51,7 +51,11 @@ from sportsai_app.dashboard import DashboardState, ParamsState, VideoState, crea
 from sportsai_app.person_tracker import PersonTracker, create_person_tracker
 from sportsai_app.providers.match_data_provider import MatchDataProvider, PlayerDetails
 from sportsai_app.providers.video_detections_provider import VideoDetectionsProvider
-from sportsai_app.services.model_manager import ModelItemState, ModelManager, ModelsState
+from sportsai_app.services.model_manager import ModelItemState, ModelManager, ModelRuntime, ModelsState
+from sportsai_app.services.tensorrt_manager import (
+  ModelTensorRtState,
+  TensorRtEnvironmentState,
+)
 from sportsai_app.services.video_data_service import VideoDataService
 from sportsai_app.types import Detection, FrameInfo, FramesPageInfo, HeaderInfo, MatchInfo, PlayerInfo, TeamInfo
 from sportsai_app.inference.inference_model import InferenceModel
@@ -306,8 +310,58 @@ class Capabilities(BaseModel):
   def from_features(features: Features):
     return Capabilities(agent=features.use_agent)
 
+class ModelTensorRtResponse(BaseModel):
+  status: str
+  engine_file: str | None
+  engine_path: str | None
+  engine_size: int | None
+  batch_size: int
+  built_batch_size: int | None
+  fp16: bool
+  built_fp16: bool | None
+  stale_reason: str | None = None
+  error_message: str | None = None
+
+  @staticmethod
+  def from_model_tensorrt_state(state: ModelTensorRtState):
+    return ModelTensorRtResponse(
+      status=state.status.value,
+      engine_file=state.engine_file,
+      engine_path=state.engine_path,
+      engine_size=state.engine_size,
+      batch_size=state.batch_size,
+      built_batch_size=state.built_batch_size,
+      fp16=state.fp16,
+      built_fp16=state.built_fp16,
+      stale_reason=state.stale_reason,
+      error_message=state.error_message,
+    )
+
+class TensorRtEnvironmentResponse(BaseModel):
+  probed: bool
+  probing: bool
+  cuda_available: bool
+  gpu_name: str | None
+  tensorrt_installed: bool
+  tensorrt_version: str | None
+  exporting: bool
+  error_message: str | None = None
+
+  @staticmethod
+  def from_tensorrt_env_state(state: TensorRtEnvironmentState):
+    return TensorRtEnvironmentResponse(
+      probed=state.probed,
+      probing=state.probing,
+      cuda_available=state.cuda_available,
+      gpu_name=state.gpu_name,
+      tensorrt_installed=state.tensorrt_installed,
+      tensorrt_version=state.tensorrt_version,
+      exporting=state.exporting,
+      error_message=state.error_message,
+    )
+
 class ModelItemResponse(BaseModel):
-  key: str
+  type: ModelType
   file_name: str
   resolved_path: str
   expected_size: int | None
@@ -315,12 +369,15 @@ class ModelItemResponse(BaseModel):
   percent: float | None
   is_custom: bool
   status: str
+  preferred_runtime: str
+  active_runtime: str
+  tensorrt: ModelTensorRtResponse
   error_message: str | None = None
 
   @staticmethod
   def from_model_item_state(item: ModelItemState):
     return ModelItemResponse(
-      key=item.key,
+      type=item.type,
       file_name=item.file_name,
       resolved_path=item.resolved_path,
       expected_size=item.expected_size,
@@ -328,6 +385,9 @@ class ModelItemResponse(BaseModel):
       percent=item.percent,
       is_custom=item.is_custom,
       status=item.status.value,
+      preferred_runtime=item.preferred_runtime.value,
+      active_runtime=item.active_runtime.value,
+      tensorrt=ModelTensorRtResponse.from_model_tensorrt_state(item.tensorrt),
       error_message=item.error_message,
     )
 
@@ -338,6 +398,7 @@ class ModelsStateResponse(BaseModel):
   downloading: bool
   all_ready: bool
   models: list[ModelItemResponse]
+  tensorrt: TensorRtEnvironmentResponse
   error_message: str | None = None
 
   @staticmethod
@@ -349,6 +410,7 @@ class ModelsStateResponse(BaseModel):
       downloading=state.downloading,
       all_ready=state.all_ready,
       models=[ModelItemResponse.from_model_item_state(m) for m in state.models],
+      tensorrt=TensorRtEnvironmentResponse.from_tensorrt_env_state(state.tensorrt),
       error_message=state.error_message,
     )
 
@@ -534,6 +596,15 @@ model_manager.initialise(
     ModelType.JERSEY_NUM_REGION_DETECTION: JERSEY_NUM_REGION_DETECTION_MODEL,
     ModelType.JERSEY_NUM_CLASS: JERSEY_NUM_CLASS_MODEL,
   },
+  batch_sizes={
+    ModelType.SCENE_CLASS: SCENE_CLASS_BATCH_SIZE,
+    ModelType.EVENT_CLASS: EVENT_CLASS_BATCH_SIZE,
+    ModelType.PERSON_DETECTION: PERSON_DETECTION_BATCH_SIZE,
+    ModelType.PERSON_TRACK: PERSON_TRACK_BATCH_SIZE,
+    ModelType.PERSON_CLASS: PERSON_CLASS_BATCH_SIZE,
+    ModelType.JERSEY_NUM_REGION_DETECTION: JERSEY_NUM_REGION_DETECTION_BATCH_SIZE,
+    ModelType.JERSEY_NUM_CLASS: JERSEY_NUM_CLASS_BATCH_SIZE,
+  },
 )
 
 SCENE_CLASS_SCENE_THRESHOLDS = model_manager.model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_SCENE]
@@ -617,7 +688,9 @@ async def lifespan(app: FastAPI):
   yield
   # Shutdown
   shutdown_event.set()
+  model_manager.close_export_log_streams()
   model_manager.cancel_ensure(wait=True, timeout=5.0)
+  model_manager.cancel_export(wait=True, timeout=5.0)
 
   if is_processing_video:
     video_analysis_stop_event.set()
@@ -753,6 +826,9 @@ async def analyse_video(
   if model_manager.is_downloading():
     raise HTTPException(status_code=409, detail="Models are currently being downloaded")
 
+  if model_manager.is_exporting():
+    raise HTTPException(status_code=409, detail="Models are currently being exported to TensorRT")
+
   if not model_manager.are_all_models_ready():
     raise HTTPException(status_code=503, detail="Required models are not available on disk")
 
@@ -871,11 +947,141 @@ def ensure_models():
   if model_manager.is_downloading():
     raise HTTPException(status_code=409, detail="Model download is already in progress")
 
+  if model_manager.is_exporting():
+    raise HTTPException(status_code=409, detail="Cannot download models while TensorRT export is in progress")
+
   model_manager.start_ensure()
 
-@app.post("/models/cancel")
+@app.post("/models/ensure/cancel")
 def cancel_models_download():
   model_manager.cancel_ensure()
+
+@app.post("/models/export/tensorrt", status_code=202)
+def export_models_tensorrt(
+  model_types: Annotated[list[ModelType] | None, Body()] = None,
+):
+  if is_processing_video:
+    raise HTTPException(status_code=409, detail="Cannot export models to TensorRT while video analysis is running")
+
+  if model_manager.is_downloading():
+    raise HTTPException(status_code=409, detail="Cannot export models to TensorRT while models are being downloaded")
+
+  if model_manager.is_exporting():
+    raise HTTPException(status_code=409, detail="TensorRT export is already in progress")
+
+  try:
+    started = model_manager.start_export_tensorrt(model_types=model_types)
+  except ValueError as exc:
+    raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+  if not started:
+    raise HTTPException(status_code=409, detail="A model operation is already in progress")
+
+@app.post("/models/export/cancel")
+def cancel_models_tensorrt_export():
+  model_manager.cancel_export()
+
+@app.get("/models/export/logs/stream")
+async def stream_export_logs(request: Request):
+  loop = asyncio.get_running_loop()
+  initial_lines, log_queue = model_manager.subscribe_export_logs(loop)
+
+  async def event_generator():
+    try:
+      yield "event: reset\ndata: {}\n\n"
+      for line in initial_lines:
+        if await request.is_disconnected():
+          return
+        yield f"event: log\ndata: {json.dumps({'line': line})}\n\n"
+
+      while not shutdown_event.is_set():
+        if await request.is_disconnected():
+          return
+        try:
+          item = await asyncio.wait_for(log_queue.get(), timeout=15.0)
+        except asyncio.TimeoutError:
+          yield ": keepalive\n\n"
+          continue
+
+        if item is None:
+          return
+
+        event_name = item.get("event", "log")
+        if event_name == "reset":
+          yield "event: reset\ndata: {}\n\n"
+        else:
+          yield f"event: log\ndata: {json.dumps({'line': item.get('line', '')})}\n\n"
+    except asyncio.CancelledError:
+      return
+    finally:
+      model_manager.unsubscribe_export_logs(loop, log_queue)
+
+  return StreamingResponse(
+    event_generator(),
+    media_type="text/event-stream",
+    headers={
+      "Cache-Control": "no-cache",
+      "Connection": "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  )
+
+@app.put("/models/{model_type}/tensorrt/fp16")
+def set_model_tensorrt_fp16(
+  model_type: ModelType,
+  fp16: Annotated[bool, Body()],
+) -> ModelsStateResponse:
+  if model_manager.is_exporting():
+    raise HTTPException(status_code=409, detail="Cannot change TensorRT precision while export is in progress")
+
+  try:
+    models_state = model_manager.set_tensorrt_fp16(model_type, fp16)
+  except ValueError as exc:
+    raise HTTPException(status_code=400, detail=str(exc)) from exc
+  except RuntimeError as exc:
+    raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+  return ModelsStateResponse.from_models_state(models_state)
+
+@app.put("/models/{model_type}/runtime")
+def set_model_runtime(
+  model_type: ModelType,
+  runtime: Annotated[ModelRuntime, Body()],
+) -> ModelsStateResponse:
+  if is_processing_video:
+    raise HTTPException(status_code=409, detail="Cannot change model runtime while video analysis is running")
+
+  if model_manager.is_exporting():
+    raise HTTPException(status_code=409, detail="Cannot change model runtime while TensorRT export is in progress")
+
+  try:
+    models_state = model_manager.set_model_runtime(model_type, runtime)
+  except ValueError as exc:
+    raise HTTPException(status_code=400, detail=str(exc)) from exc
+  except RuntimeError as exc:
+    raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+  return ModelsStateResponse.from_models_state(models_state)
+
+@app.delete("/models/{model_type}/runtimes/tensorrt")
+def delete_model_tensorrt_engine(model_type: ModelType) -> ModelsStateResponse:
+  if is_processing_video:
+    raise HTTPException(status_code=409, detail="Cannot delete TensorRT engine while video analysis is running")
+
+  if model_manager.is_downloading():
+    raise HTTPException(status_code=409, detail="Cannot delete TensorRT engine while models are being downloaded")
+
+  if model_manager.is_exporting():
+    raise HTTPException(status_code=409, detail="Cannot delete TensorRT engine while TensorRT export is in progress")
+
+  try:
+    models_state = model_manager.delete_tensorrt_engine(model_type)
+  except ValueError as exc:
+    raise HTTPException(status_code=400, detail=str(exc)) from exc
+  except RuntimeError as exc:
+    raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+  return ModelsStateResponse.from_models_state(models_state)
 
 if STATIC_FOLDER.exists():
   INDEX_PATH = STATIC_FOLDER / "index.html"

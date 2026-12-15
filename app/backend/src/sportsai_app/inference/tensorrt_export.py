@@ -12,11 +12,10 @@ from sportsai_model.models.person_track_model import PERSON_TRACK_IMAGE_SIZE
 
 def get_model_type(onnx_path: Path) -> ModelType:
   manifest = load_manifest()
-  manifest_models = manifest["models"]
 
-  for model_type, model_manifest in manifest_models.items():
-    if model_manifest["file"] == onnx_path.name:
-      return ModelType(model_type)
+  for model_type, model_manifest in manifest.models.items():
+    if model_manifest.file == onnx_path.name:
+      return model_type
 
   raise RuntimeError(f"Invalid model: {onnx_path.name}")
 

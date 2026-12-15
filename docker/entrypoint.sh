@@ -12,10 +12,6 @@ if [ "${1:-}" = "sportsai-app" ]; then
     export AGENT_OLLAMA_HOST="http://ollama:11434"
     echo "[entrypoint] Detected Docker Ollama service; using AGENT_OLLAMA_HOST=${AGENT_OLLAMA_HOST}"
   fi
-
-  if [ "${SKIP_MODEL_BOOTSTRAP:-false}" != "true" ]; then
-    sportsai-models ensure
-  fi
 fi
 
 exec "$@"

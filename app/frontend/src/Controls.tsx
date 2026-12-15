@@ -11,6 +11,7 @@ interface ControlsParams {
   modelsReadyCount: number;
   modelsTotalCount: number;
   isModelsDownloading: boolean;
+  isModelsExporting: boolean;
   onOpenModels: () => void;
 }
 
@@ -21,6 +22,7 @@ export const Controls = ({
   modelsReadyCount,
   modelsTotalCount,
   isModelsDownloading,
+  isModelsExporting,
   onOpenModels,
 }: ControlsParams) => {
   const [video, setVideo] = useState<Video | undefined>(undefined);
@@ -54,6 +56,7 @@ export const Controls = ({
           modelsReadyCount={modelsReadyCount}
           modelsTotalCount={modelsTotalCount}
           isModelsDownloading={isModelsDownloading}
+          isModelsExporting={isModelsExporting}
           onOpenModels={onOpenModels}
           onVideoStateChanged={handleVideoStateChanged}
         />
