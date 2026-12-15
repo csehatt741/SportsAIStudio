@@ -1,6 +1,6 @@
 [project]
 name = "sportsai-app"
-version = "0.2.0"
+version = "0.3.0"
 description = "FastAPI inference backend for the SportsAI Studio app."
 requires-python = "==3.12.*"
 dependencies = [
@@ -14,7 +14,7 @@ dependencies = [
     "onnxruntime-gpu==1.32.0",
     "opencv-python==4.13.0.92",
     "pathvalidate==3.3.1",
-    "pydantic==2.13.4",
+    "pydantic==2.14.4",
     "python-dotenv==1.2.3",
     "rich==15.0.0",
     "torch==2.14.1",
@@ -39,7 +39,6 @@ tensorrt = [
 
 [project.scripts]
 sportsai-app = "sportsai_app.server:main"
-sportsai-models = "sportsai_app.model_bootstrap:main"
 
 [tool.fastapi]
 entrypoint = "sportsai_app.main:app"

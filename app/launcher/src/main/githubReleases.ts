@@ -65,33 +65,3 @@ export async function fetchLatestReleaseByPrefix(
   matching.sort((a, b) => compareSemVer(b.version, a.version));
   return matching[0];
 }
-
-export async function fetchReleaseByTag(
-  tag: string,
-  repository = GITHUB_REPOSITORY,
-  signal?: AbortSignal,
-): Promise<GitHubRelease> {
-  const url = `https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`;
-  const response = await fetch(url, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "SportsAIStudio-Launcher",
-    },
-    signal,
-  });
-
-  if (!response.ok) {
-    let detail = "";
-    try {
-      const body = (await response.json()) as { message?: unknown };
-      if (typeof body.message === "string" && body.message) {
-        detail = `: ${body.message}`;
-      }
-    } catch {
-      // Ignore non-JSON error bodies
-    }
-    throw new Error(`GitHub request failed (${response.status})${detail}`);
-  }
-
-  return (await response.json()) as GitHubRelease;
-}

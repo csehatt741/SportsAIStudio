@@ -9,6 +9,7 @@ interface PlaybackModeControlParams {
   modelsReadyCount: number;
   modelsTotalCount: number;
   isModelsDownloading: boolean;
+  isModelsExporting: boolean;
   onOpenModels: () => void;
   onVideoStateChanged: (params: { isAnalysing: boolean, isPlaying: boolean }) => void;
 }
@@ -19,6 +20,7 @@ export const PlaybackModeControl = ({
   modelsReadyCount,
   modelsTotalCount,
   isModelsDownloading,
+  isModelsExporting,
   onOpenModels,
   onVideoStateChanged,
 }: PlaybackModeControlParams) => {
@@ -28,7 +30,8 @@ export const PlaybackModeControl = ({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
   const requiresModels = mode === "analyse" || mode === "realtime";
-  const isAnalysisBlocked = !isAnalysing && !isPlaying && requiresModels && !modelsReady;
+  const isAnalysisBlocked =
+    !isAnalysing && !isPlaying && requiresModels && (!modelsReady || isModelsExporting);
 
   const handleStartStop = async () => {
     if (!video) {
@@ -177,11 +180,13 @@ export const PlaybackModeControl = ({
           fontSize="xs"
         >
           <Text>
-            {isModelsDownloading
-              ? "Models are downloading. Video analysis will be available once complete."
-              : modelsTotalCount > 0
-                ? `Models are not ready (${modelsReadyCount}/${modelsTotalCount}). Download required models to start analysis.`
-                : "Checking model availability..."}
+            {isModelsExporting
+              ? "Models are being exported to TensorRT. Video analysis will be available once complete."
+              : isModelsDownloading
+                ? "Models are downloading. Video analysis will be available once complete."
+                : modelsTotalCount > 0
+                  ? `Models are not ready (${modelsReadyCount}/${modelsTotalCount}). Download required models to start analysis.`
+                  : "Checking model availability..."}
           </Text>
           <Button size="xs" colorPalette="orange" variant="solid" flexShrink={0} onClick={onOpenModels}>
             Manage Models
