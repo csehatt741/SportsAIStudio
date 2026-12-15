@@ -266,7 +266,7 @@ def main_module(monkeypatch):
 
   sys.modules.pop("sportsai_app.main", None)
 
-  with patch("sportsai_app.model_resolver.resolve_models", return_value=fake_thresholds):
+  with patch("sportsai_app.services.model_manager.ModelManager._load_model_thresholds", return_value=fake_thresholds):
     import sportsai_app.main as main_mod
 
   yield main_mod
@@ -337,25 +337,30 @@ def test_load_and_unload_models_lifecycle(main_module):
 
 
 def test_load_models_rolls_back_on_partial_failure(main_module):
-  person_det_model = MagicMock(name="person_det")
-  jersey_det_model = MagicMock(name="jersey_det")
   scene_model = MagicMock(name="scene")
+  event_model = MagicMock(name="event")
+  person_det_model = MagicMock(name="person_det")
+  tracker = MagicMock(name="tracker")
 
   def failing_create_inference_model(path):
     if path == main_module.SCENE_CLASS_MODEL:
       return scene_model
+    if path == main_module.EVENT_CLASS_MODEL:
+      return event_model
     raise RuntimeError("boom")
 
   with (
-    patch.object(main_module, "YoloDetector", side_effect=[person_det_model, jersey_det_model]),
+    patch.object(main_module, "YoloDetector", return_value=person_det_model),
+    patch.object(main_module, "create_person_tracker", return_value=tracker),
     patch.object(main_module, "create_inference_model", side_effect=failing_create_inference_model),
     pytest.raises(RuntimeError, match="boom"),
   ):
     main_module.load_models()
 
-  person_det_model.close.assert_called_once()
-  jersey_det_model.close.assert_called_once()
   scene_model.close.assert_called_once()
+  event_model.close.assert_called_once()
+  person_det_model.close.assert_called_once()
+  tracker.close.assert_called_once()
   assert main_module.person_detection_model is None
   assert main_module.jersey_num_region_detection_model is None
   assert main_module.scene_class_model is None
@@ -435,17 +440,11 @@ def test_stop_video_analysis_waits_for_cleanup(main_module):
   assert not main_module.video_analysis_stop_event.is_set()
 
 
-def test_resolve_models_returns_thresholds_when_all_files_exist(tmp_path):
-  from sportsai_app.model_resolver import resolve_models
-  from sportsai_model.manifest import ModelType
+def test_load_model_thresholds_returns_manifest_thresholds():
+  from sportsai_app.services.model_manager import ModelManager
+  from sportsai_model.manifest import ModelType, load_manifest
 
-  model_paths = {}
-  for model_type in ModelType:
-    p = tmp_path / f"{model_type.value}.onnx"
-    p.write_bytes(b"stub")
-    model_paths[model_type] = p
-
-  thresholds = resolve_models(model_paths)
+  thresholds = ModelManager._load_model_thresholds(load_manifest())
 
   assert ModelType.SCENE_CLASS in thresholds
   assert ModelType.EVENT_CLASS in thresholds
@@ -454,22 +453,17 @@ def test_resolve_models_returns_thresholds_when_all_files_exist(tmp_path):
   assert ModelType.PERSON_DETECTION not in thresholds
 
 
-def test_resolve_models_raises_when_path_unset_or_missing(tmp_path):
-  from sportsai_app.model_resolver import resolve_models
-  from sportsai_model.manifest import ModelType
+def test_resolve_model_paths_uses_overrides_and_manifest_defaults(tmp_path):
+  from sportsai_app.services.model_manager import ModelManager
+  from sportsai_model.manifest import ModelType, load_manifest
 
-  model_paths = {}
-  for model_type in ModelType:
-    p = tmp_path / f"{model_type.value}.onnx"
-    p.write_bytes(b"stub")
-    model_paths[model_type] = p
+  custom_path = tmp_path / "custom_person.engine"
+  resolved = ModelManager._resolve_model_paths(
+    tmp_path,
+    overrides={ModelType.PERSON_DETECTION: custom_path},
+    manifest=load_manifest(),
+  )
 
-  model_paths[ModelType.SCENE_CLASS] = None
-  model_paths[ModelType.EVENT_CLASS] = tmp_path / "missing.onnx"
-
-  with pytest.raises(RuntimeError, match="Model setup failed") as exc_info:
-    resolve_models(model_paths)
-
-  msg = str(exc_info.value)
-  assert "is not configured" in msg
-  assert "missing.onnx" in msg
+  assert resolved[ModelType.SCENE_CLASS] == (tmp_path / "scene_class.onnx").resolve()
+  assert resolved[ModelType.PERSON_DETECTION] == custom_path.resolve()
+  assert len(resolved) == len(ModelType)

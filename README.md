@@ -35,6 +35,9 @@
 - **Match Facts:** Ask questions about the match—including teams, final score, goal scorers and minutes, lineups, formations, captains, shirt numbers, positions, cards, and substitutions.
 - **Interactive Event Playback:** Ask the agent to show specific moments (e.g., *"Show me the first goal"*, *"Play all the goals"*) and it will queue and play the corresponding video clips directly in the player.
 
+### In-App Model Management
+- **On-Demand Model Verification & Download:** Open the **Models** panel directly in the web app to inspect per-model status, re-verify SHA-256 checksums, and download or cancel missing/invalid ONNX models. Video analysis is blocked until all required models are available on disk.
+
 ### Desktop Launcher & Auto-Updates
 - **One-Click Hosting:** Installs and runs the FastAPI backend (which serves the built web UI), opens the app in your default browser, and streams the live backend terminal dashboard inside the launcher window.
 - **Model Management & TensorRT Export:** Automatically verifies and downloads required ONNX models from GitHub Releases before starting the backend, with a built-in **Models** panel to inspect per-model status, re-verify SHA-256 checksums, download or cancel on demand, install the optional TensorRT runtime via `uv`, export models to FP16/FP32 TensorRT engines (while the backend is stopped), switch each model independently between ONNX and TensorRT, and respect custom `INFERENCE_*_MODEL` overrides.
@@ -193,7 +196,7 @@ Push-Location app/launcher; pnpm dev:local; Pop-Location
 
 **Option B — Backend + Vite dev server separately (with HMR):**
 
-> **Note:** Model downloads can be run via `uv run sportsai-models ensure` (or via the launcher in Option A), or by placing models in `MODEL_PATH` and setting `INFERENCE_*_MODEL` in `app/backend/.env` before starting FastAPI standalone.
+> **Note:** Missing ONNX models can be downloaded directly from the web app's **Models** panel, via `uv run sportsai-models ensure`, or via the launcher in Option A (or by placing custom models in `MODEL_PATH` and setting `INFERENCE_*_MODEL` in `app/backend/.env`).
 
 1. **Start the Backend** (from `app/backend` or with the workspace `.venv` activated):
 

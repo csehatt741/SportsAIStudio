@@ -6,9 +6,23 @@ import type { Video } from "./types";
 
 interface ControlsParams {
   onVideoStarted: (video: Video | null) => void;
+  onAnalysisStateChange: (isAnalysing: boolean) => void;
+  modelsReady: boolean;
+  modelsReadyCount: number;
+  modelsTotalCount: number;
+  isModelsDownloading: boolean;
+  onOpenModels: () => void;
 }
 
-export const Controls = ({ onVideoStarted } : ControlsParams) => {
+export const Controls = ({
+  onVideoStarted,
+  onAnalysisStateChange,
+  modelsReady,
+  modelsReadyCount,
+  modelsTotalCount,
+  isModelsDownloading,
+  onOpenModels,
+}: ControlsParams) => {
   const [video, setVideo] = useState<Video | undefined>(undefined);
   const [isVideoStarted, setIsVideoStarted] = useState(false);
 
@@ -16,12 +30,16 @@ export const Controls = ({ onVideoStarted } : ControlsParams) => {
     setVideo(video);
   }, []);
 
-  const handleVideoStateChanged = ({isAnalysing, isPlaying}: {isAnalysing: boolean, isPlaying: boolean}) => {
-    const isVideoStarted = !!video && (isAnalysing || isPlaying);
+  const handleVideoStateChanged = useCallback(
+    ({ isAnalysing, isPlaying }: { isAnalysing: boolean; isPlaying: boolean }) => {
+      const started = !!video && (isAnalysing || isPlaying);
 
-    setIsVideoStarted(isVideoStarted);
-    onVideoStarted(!!video && isPlaying ? video : null);
-  }
+      setIsVideoStarted(started);
+      onAnalysisStateChange(isAnalysing);
+      onVideoStarted(!!video && isPlaying ? video : null);
+    },
+    [video, onAnalysisStateChange, onVideoStarted],
+  );
 
   return (
     <Flex
@@ -30,7 +48,15 @@ export const Controls = ({ onVideoStarted } : ControlsParams) => {
         gap="4"
       >
         <VideoControl isVideoStarted={isVideoStarted} onVideoChanged={handleVideoChanged} />
-        <PlaybackModeControl video={video} onVideoStateChanged={handleVideoStateChanged} />
+        <PlaybackModeControl
+          video={video}
+          modelsReady={modelsReady}
+          modelsReadyCount={modelsReadyCount}
+          modelsTotalCount={modelsTotalCount}
+          isModelsDownloading={isModelsDownloading}
+          onOpenModels={onOpenModels}
+          onVideoStateChanged={handleVideoStateChanged}
+        />
       </Flex>
   )
 }

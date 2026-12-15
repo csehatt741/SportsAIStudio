@@ -22,6 +22,38 @@ export type VideoClip = {
     end: number;
 }
 
+export type ModelStatus =
+  | "valid"
+  | "missing"
+  | "invalid"
+  | "downloading"
+  | "verifying"
+  | "custom-ok"
+  | "custom-missing"
+  | "error";
+
+export type ModelItemState = {
+  key: string;
+  fileName: string;
+  resolvedPath: string;
+  expectedSize: number | null;
+  downloadedBytes: number | null;
+  percent: number | null;
+  isCustom: boolean;
+  status: ModelStatus;
+  errorMessage: string | null;
+};
+
+export type ModelsState = {
+  manifestVersion: string | null;
+  manifestTag: string | null;
+  checking: boolean;
+  downloading: boolean;
+  allReady: boolean;
+  models: ModelItemState[];
+  errorMessage: string | null;
+};
+
 export const TEAM_CLASS_NAMES = [
   "arsenal",
   "aston_villa",
