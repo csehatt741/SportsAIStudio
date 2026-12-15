@@ -9,6 +9,7 @@ export default defineConfig({
       '/video': 'http://localhost:8000',
       '/players': 'http://localhost:8000',
       '/capabilities': 'http://localhost:8000',
+      '/models': 'http://localhost:8000',
       '/health': 'http://localhost:8000',
     },
   },

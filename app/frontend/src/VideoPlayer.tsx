@@ -1,4 +1,4 @@
-import { Box, Button, Flex } from "@chakra-ui/react";
+import { Box, Flex } from "@chakra-ui/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { TEAM_CLASS_NAMES, TEAM_CLASS_SHORT_NAMES, type Video, type VideoClip } from "./types";
 import { z } from "zod";
@@ -74,7 +74,12 @@ interface VideoPlayerParams {
   video: Video | null;
   isSetupOpen: boolean;
   onSetupOpenChange: (isOpen: boolean) => void;
+  isModelsOpen: boolean;
+  onModelsOpenChange: (isOpen: boolean) => void;
+  modelsReady: boolean;
+  isModelsChecking: boolean;
   setup: ReactNode;
+  modelsPopup: ReactNode;
 }
 
 // Size of the player until a video's metadata is loaded
@@ -156,7 +161,17 @@ const SHOW_DEVELOPER_INFO = ["1", "true"].includes(
   import.meta.env.VITE_SHOW_DEVELOPER_INFO?.toLowerCase()
 );
 
-export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: VideoPlayerParams) => {
+export const VideoPlayer = ({
+  video,
+  isSetupOpen,
+  onSetupOpenChange,
+  isModelsOpen,
+  onModelsOpenChange,
+  modelsReady,
+  isModelsChecking,
+  setup,
+  modelsPopup,
+}: VideoPlayerParams) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -227,6 +242,7 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
   const toggleAgent = useCallback(() => setIsAgentOpen(isOpen => !isOpen), []);
   const toggleSetup = useCallback(() => onSetupOpenChange(!isSetupOpen), [isSetupOpen, onSetupOpenChange]);
   const closeSetup = useCallback(() => onSetupOpenChange(false), [onSetupOpenChange]);
+  const toggleModels = useCallback(() => onModelsOpenChange(!isModelsOpen), [isModelsOpen, onModelsOpenChange]);
 
   const playerSize = video && videoSize.Width && videoSize.Height ? videoSize : EMPTY_PLAYER_SIZE;
 
@@ -878,16 +894,10 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
           </Box>
         )}
         {video && isAgentAvailable && <AgentChat key={video.fileName} isOpen={isAgentOpen} fileName={video.fileName} onPlayClips={playClips} />}
-        {!video && !isSetupOpen && (
-          <Flex position="absolute" inset={0} zIndex={2} alignItems="center" justifyContent="center">
-            <Button onClick={() => onSetupOpenChange(true)}>
-              Select video
-            </Button>
-          </Flex>
-        )}
         <VideoSetupPopup isOpen={isSetupOpen} onClose={closeSetup}>
           {setup}
         </VideoSetupPopup>
+        {modelsPopup}
       </Box>
       <VideoPlayerControls
         containerRef={containerRef}
@@ -899,6 +909,10 @@ export const VideoPlayer = ({ video, isSetupOpen, onSetupOpenChange, setup }: Vi
         onToggleAgent={toggleAgent}
         isSetupOpen={isSetupOpen}
         onToggleSetup={toggleSetup}
+        isModelsOpen={isModelsOpen}
+        onToggleModels={toggleModels}
+        modelsReady={modelsReady}
+        isModelsChecking={isModelsChecking}
       />
     </Flex>
   );

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 
 os.environ["KERAS_BACKEND"] = "torch"
@@ -49,12 +51,12 @@ from sportsai_app.dashboard import DashboardState, ParamsState, VideoState, crea
 from sportsai_app.person_tracker import PersonTracker, create_person_tracker
 from sportsai_app.providers.match_data_provider import MatchDataProvider, PlayerDetails
 from sportsai_app.providers.video_detections_provider import VideoDetectionsProvider
+from sportsai_app.services.model_manager import ModelItemState, ModelManager, ModelsState
 from sportsai_app.services.video_data_service import VideoDataService
 from sportsai_app.types import Detection, FrameInfo, FramesPageInfo, HeaderInfo, MatchInfo, PlayerInfo, TeamInfo
 from sportsai_app.inference.inference_model import InferenceModel
 from sportsai_app.inference.inference_model_factory import create_inference_model
 from sportsai_app.inference.yolo_detector import YoloDetector
-from sportsai_app.model_resolver import resolve_models
 from sportsai_model.manifest import ModelType
 from sportsai_model.models.scene_class_model import SCENE_CLASS_INPUT_IMAGE, SCENE_CLASS_OUTPUT_CUT, SCENE_CLASS_OUTPUT_SCENE, SCENE_CLASS_SAMPLE_FPS, SCENE_CLASS_SEQUENCE_LENGTH, TRANSITION_SCENE_CUT_CLASSES, SceneClass, SceneCutClass, preprocess_scene_class_images
 from sportsai_model.models.event_class_model import EVENT_CLASS_INPUT_IMAGE, EVENT_CLASS_OUTPUT_REPLAY, EVENT_CLASS_OUTPUT_SCORING, EVENT_CLASS_SAMPLE_FPS, EVENT_CLASS_SEQUENCE_LENGTH, preprocess_event_class_images
@@ -304,6 +306,52 @@ class Capabilities(BaseModel):
   def from_features(features: Features):
     return Capabilities(agent=features.use_agent)
 
+class ModelItemResponse(BaseModel):
+  key: str
+  file_name: str
+  resolved_path: str
+  expected_size: int | None
+  downloaded_bytes: int | None
+  percent: float | None
+  is_custom: bool
+  status: str
+  error_message: str | None = None
+
+  @staticmethod
+  def from_model_item_state(item: ModelItemState):
+    return ModelItemResponse(
+      key=item.key,
+      file_name=item.file_name,
+      resolved_path=item.resolved_path,
+      expected_size=item.expected_size,
+      downloaded_bytes=item.downloaded_bytes,
+      percent=item.percent,
+      is_custom=item.is_custom,
+      status=item.status.value,
+      error_message=item.error_message,
+    )
+
+class ModelsStateResponse(BaseModel):
+  manifest_version: str | None
+  manifest_tag: str | None
+  checking: bool
+  downloading: bool
+  all_ready: bool
+  models: list[ModelItemResponse]
+  error_message: str | None = None
+
+  @staticmethod
+  def from_models_state(state: ModelsState):
+    return ModelsStateResponse(
+      manifest_version=state.manifest_version,
+      manifest_tag=state.manifest_tag,
+      checking=state.checking,
+      downloading=state.downloading,
+      all_ready=state.all_ready,
+      models=[ModelItemResponse.from_model_item_state(m) for m in state.models],
+      error_message=state.error_message,
+    )
+
 load_dotenv()
 
 ENABLE_DASHBOARD = (os.getenv("ENABLE_DASHBOARD", str(sys.stdout.isatty())).lower() == "true")
@@ -472,28 +520,32 @@ def add_log_entry(message: str):
   else:
     _app_logger.info(Text.from_markup(message).plain)
 
-model_paths = {
-  ModelType.SCENE_CLASS: SCENE_CLASS_MODEL,
-  ModelType.EVENT_CLASS: EVENT_CLASS_MODEL,
-  ModelType.PERSON_DETECTION: PERSON_DETECTION_MODEL,
-  ModelType.PERSON_TRACK: PERSON_TRACK_REID_MODEL,
-  ModelType.PERSON_CLASS: PERSON_CLASS_MODEL,
-  ModelType.JERSEY_NUM_REGION_DETECTION: JERSEY_NUM_REGION_DETECTION_MODEL,
-  ModelType.JERSEY_NUM_CLASS: JERSEY_NUM_CLASS_MODEL,
-}
+model_manager = ModelManager(
+  on_log=add_log_entry,
+)
+model_manager.initialise(
+  models_dir=MODELS_FOLDER,
+  model_overrides={
+    ModelType.SCENE_CLASS: SCENE_CLASS_MODEL,
+    ModelType.EVENT_CLASS: EVENT_CLASS_MODEL,
+    ModelType.PERSON_DETECTION: PERSON_DETECTION_MODEL,
+    ModelType.PERSON_TRACK: PERSON_TRACK_REID_MODEL,
+    ModelType.PERSON_CLASS: PERSON_CLASS_MODEL,
+    ModelType.JERSEY_NUM_REGION_DETECTION: JERSEY_NUM_REGION_DETECTION_MODEL,
+    ModelType.JERSEY_NUM_CLASS: JERSEY_NUM_CLASS_MODEL,
+  },
+)
 
-model_thresholds = resolve_models(model_paths)
-
-SCENE_CLASS_SCENE_THRESHOLDS = model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_SCENE]
-SCENE_CLASS_CUT_THRESHOLDS = model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_CUT]
-EVENT_CLASS_REPLAY_THRESHOLD = model_thresholds[ModelType.EVENT_CLASS][EVENT_CLASS_OUTPUT_REPLAY]
-EVENT_CLASS_SCORING_THRESHOLD = model_thresholds[ModelType.EVENT_CLASS][EVENT_CLASS_OUTPUT_SCORING]
-PERSON_CLASS_TYPE_THRESHOLDS = model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_TYPE]
-PERSON_CLASS_SIDE_THRESHOLDS = model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_SIDE]
-PERSON_CLASS_JERSEY_NUM_VISIBLE_THRESHOLD = model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE]
-JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS = model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_10]
-JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS = model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_1]
-JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS = model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH]
+SCENE_CLASS_SCENE_THRESHOLDS = model_manager.model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_SCENE]
+SCENE_CLASS_CUT_THRESHOLDS = model_manager.model_thresholds[ModelType.SCENE_CLASS][SCENE_CLASS_OUTPUT_CUT]
+EVENT_CLASS_REPLAY_THRESHOLD = model_manager.model_thresholds[ModelType.EVENT_CLASS][EVENT_CLASS_OUTPUT_REPLAY]
+EVENT_CLASS_SCORING_THRESHOLD = model_manager.model_thresholds[ModelType.EVENT_CLASS][EVENT_CLASS_OUTPUT_SCORING]
+PERSON_CLASS_TYPE_THRESHOLDS = model_manager.model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_TYPE]
+PERSON_CLASS_SIDE_THRESHOLDS = model_manager.model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_SIDE]
+PERSON_CLASS_JERSEY_NUM_VISIBLE_THRESHOLD = model_manager.model_thresholds[ModelType.PERSON_CLASS][PERSON_CLASS_OUTPUT_JERSEY_NUM_VISIBLE]
+JERSEY_NUM_CLASS_DIGIT_10_MODEL_THRESHOLDS = model_manager.model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_10]
+JERSEY_NUM_CLASS_DIGIT_1_MODEL_THRESHOLDS = model_manager.model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_1]
+JERSEY_NUM_CLASS_DIGIT_LENGTH_MODEL_THRESHOLDS = model_manager.model_thresholds[ModelType.JERSEY_NUM_CLASS][JERSEY_NUM_CLASS_OUTPUT_DIGIT_LENGTH]
 
 models_lock = threading.Lock()
 person_detection_model: YoloDetector | None = None
@@ -547,6 +599,13 @@ async def lifespan(app: FastAPI):
   # Startup
   update_all_queue_state()
 
+  threading.Thread(
+    target=model_manager.inspect,
+    kwargs={"force": False},
+    daemon=True,
+    name="model_inspect_startup",
+  ).start()
+
   if ENABLE_DASHBOARD:
     dashboard_thread = threading.Thread(
       target=dashboard_worker,
@@ -558,6 +617,7 @@ async def lifespan(app: FastAPI):
   yield
   # Shutdown
   shutdown_event.set()
+  model_manager.cancel_ensure(wait=True, timeout=5.0)
 
   if is_processing_video:
     video_analysis_stop_event.set()
@@ -681,15 +741,21 @@ async def analyse_video(
   video: Annotated[Video, Body()],
   is_adaptive: Annotated[bool, Query(alias="adaptive")] = False,
 ):
+  if video.is_file:
+      video_file = search_video_file(video.file_name)
+  
+      if video_file is None:
+        raise HTTPException(status_code=404, detail="Video file does not exist")
+
   if is_processing_video:
     raise HTTPException(status_code=409, detail="Video analysis is already running")
 
-  if video.is_file:
-    video_file = search_video_file(video.file_name)
+  if model_manager.is_downloading():
+    raise HTTPException(status_code=409, detail="Models are currently being downloaded")
 
-    if video_file is None:
-      raise HTTPException(status_code=404, detail="Video file does not exist")
-  
+  if not model_manager.are_all_models_ready():
+    raise HTTPException(status_code=503, detail="Required models are not available on disk")
+
   await process_video(video, is_adaptive)
 
 @app.get("/video/{file_name}/detections")
@@ -784,6 +850,32 @@ async def stop_video_analysis():
 @app.get("/capabilities")
 def get_capabilities() -> Capabilities:
   return Capabilities.from_features(FEATURES)
+
+@app.get("/models")
+def get_models() -> ModelsStateResponse:
+  models_state = model_manager.get_state(ensure_inspected=True)
+
+  return ModelsStateResponse.from_models_state(models_state)
+
+@app.post("/models/check")
+def check_models(force: Annotated[bool, Query()] = False) -> ModelsStateResponse:
+  models_state = model_manager.inspect(force)
+
+  return ModelsStateResponse.from_models_state(models_state)
+
+@app.post("/models/ensure", status_code=202)
+def ensure_models():
+  if is_processing_video:
+    raise HTTPException(status_code=409, detail="Cannot download models while video analysis is running")
+
+  if model_manager.is_downloading():
+    raise HTTPException(status_code=409, detail="Model download is already in progress")
+
+  model_manager.start_ensure()
+
+@app.post("/models/cancel")
+def cancel_models_download():
+  model_manager.cancel_ensure()
 
 if STATIC_FOLDER.exists():
   INDEX_PATH = STATIC_FOLDER / "index.html"
@@ -2615,14 +2707,16 @@ def load_models():
   with models_lock:
     add_log_entry("[blue]Loading models...[/blue]")
 
+    model_paths = model_manager.model_paths
+
     try:
-      person_detection_model = YoloDetector(PERSON_DETECTION_MODEL)
-      jersey_num_region_detection_model = YoloDetector(JERSEY_NUM_REGION_DETECTION_MODEL)
-      scene_class_model = create_inference_model(SCENE_CLASS_MODEL)
-      event_class_model = create_inference_model(EVENT_CLASS_MODEL)
-      person_class_model = create_inference_model(PERSON_CLASS_MODEL)
-      jersey_num_class_model = create_inference_model(JERSEY_NUM_CLASS_MODEL)
-      person_tracker = create_person_tracker(PERSON_TRACK_REID_MODEL)
+      scene_class_model = create_inference_model(model_paths[ModelType.SCENE_CLASS])
+      event_class_model = create_inference_model(model_paths[ModelType.EVENT_CLASS])
+      person_detection_model = YoloDetector(model_paths[ModelType.PERSON_DETECTION])
+      person_tracker = create_person_tracker(model_paths[ModelType.PERSON_TRACK])
+      person_class_model = create_inference_model(model_paths[ModelType.PERSON_CLASS])
+      jersey_num_region_detection_model = YoloDetector(model_paths[ModelType.JERSEY_NUM_REGION_DETECTION])
+      jersey_num_class_model = create_inference_model(model_paths[ModelType.JERSEY_NUM_CLASS])
     except Exception:
       _unload_models_unlocked()
       raise

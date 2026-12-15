@@ -12,9 +12,27 @@ interface VideoPlayerControlsParams {
   onToggleAgent: () => void;
   isSetupOpen: boolean;
   onToggleSetup: () => void;
+  isModelsOpen: boolean;
+  onToggleModels: () => void;
+  modelsReady: boolean;
+  isModelsChecking: boolean;
 }
 
-export const VideoPlayerControls = ({videoRef, containerRef, hasVideo, isFullscreen, isAgentOpen, isAgentAvailable, onToggleAgent, isSetupOpen, onToggleSetup}: VideoPlayerControlsParams) => {
+export const VideoPlayerControls = ({
+  videoRef,
+  containerRef,
+  hasVideo,
+  isFullscreen,
+  isAgentOpen,
+  isAgentAvailable,
+  onToggleAgent,
+  isSetupOpen,
+  onToggleSetup,
+  isModelsOpen,
+  onToggleModels,
+  modelsReady,
+  isModelsChecking,
+}: VideoPlayerControlsParams) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -151,8 +169,21 @@ export const VideoPlayerControls = ({videoRef, containerRef, hasVideo, isFullscr
         size="sm"
         colorPalette={isSetupOpen ? "blue" : undefined}
         aria-pressed={isSetupOpen}
+        disabled={isModelsChecking || !modelsReady}
+        title={isModelsChecking ? "Checking models..." : !modelsReady ? "Ensure models before selecting a video" : undefined}
       >
         Video
+      </Button>
+
+      <Button
+        onClick={onToggleModels}
+        size="sm"
+        colorPalette={isModelsChecking ? undefined : !modelsReady ? "orange" : isModelsOpen ? "blue" : undefined}
+        aria-pressed={isModelsOpen}
+        disabled={isModelsChecking}
+        title={isModelsChecking ? "Checking models..." : undefined}
+      >
+        Models
       </Button>
 
       <Button
@@ -160,8 +191,8 @@ export const VideoPlayerControls = ({videoRef, containerRef, hasVideo, isFullscr
         size="sm"
         colorPalette={isAgentOpen ? "blue" : undefined}
         aria-pressed={isAgentOpen}
-        disabled={!hasVideo || !isAgentAvailable}
-        title={!isAgentAvailable ? "Agent is unavailable" : undefined}
+        disabled={isModelsChecking || !hasVideo || !isAgentAvailable}
+        title={isModelsChecking ? "Checking models..." : !isAgentAvailable ? "Agent is unavailable" : undefined}
       >
         Agent
       </Button>
