@@ -16,9 +16,9 @@ COPY app/frontend/ ./
 RUN pnpm build
 
 # =============================================================================
-# Stage 2: CUDA 13.0 + cuDNN + TensorRT Python runtime
+# Stage 2: CUDA 13.0 base + Python runtime (CUDA/cuDNN/TensorRT via uv wheels)
 # =============================================================================
-FROM nvidia/cuda:13.0.0-cudnn-runtime-ubuntu24.04 AS runtime
+FROM nvidia/cuda:13.0.0-base-ubuntu24.04 AS runtime
 
 ARG ENABLE_TENSORRT=true
 
@@ -58,7 +58,15 @@ RUN --mount=type=cache,target=/root/.cache/uv \
       uv sync --frozen --no-dev --no-install-workspace --extra tensorrt; \
     else \
       uv sync --frozen --no-dev --no-install-workspace; \
-    fi
+    fi \
+    && { \
+      for dir in /app/.venv/lib/python3.12/site-packages/nvidia /app/.venv/lib/python3.12/site-packages/tensorrt_libs; do \
+        if [ -d "$dir" ]; then \
+          find "$dir" -maxdepth 3 \( -type f -o -type l \) -name '*.so*' -printf '%h\n'; \
+        fi; \
+      done; \
+    } | sort -u > /etc/ld.so.conf.d/venv-cuda.conf \
+    && ldconfig
 
 # Copy backend source and built frontend static bundle
 COPY app/backend/src ./app/backend/src
