@@ -4,13 +4,16 @@ import {
   IPC,
   type AppUpdateInfo,
   type BackendStatus,
+  type LauncherSettingsState,
   type LauncherState,
   type LauncherUpdateInfo,
   type TensorRtEnvironmentState,
   type UpdateProgress,
+  type UvCacheInfo,
 } from "@shared/ipc";
 import { AppUpdater, isAppVersionInstalled, readCurrentAppPointer } from "./appUpdater";
 import { BackendHost } from "./backendHost";
+import { readLauncherSettings, updateLauncherSettings } from "./launcherSettings";
 import { LauncherUpdater } from "./launcherUpdater";
 import {
   ensureDefaultAppEnv,
@@ -19,6 +22,7 @@ import {
   isDevBackendMode,
 } from "./paths";
 import { createInitialTensorRtState, TensorRtManager } from "./tensorRtManager";
+import { createInitialUvCacheInfo, UvCacheManager } from "./uvCache";
 
 const MAX_TERMINAL_BUFFER_CHARS = 120_000;
 
@@ -41,6 +45,10 @@ let state: LauncherState = {
   availableLauncherUpdate: null,
   progress: null,
   tensorrt: createInitialTensorRtState(),
+  settings: {
+    useGlobalUvCache: readLauncherSettings(paths).useGlobalUvCache,
+  },
+  uvCache: createInitialUvCacheInfo(paths),
 };
 
 function broadcastState(): void {
@@ -100,6 +108,12 @@ const tensorRtManager = new TensorRtManager(
   emitTerminalData,
 );
 
+const uvCacheManager = new UvCacheManager(
+  paths,
+  (uvCache: UvCacheInfo) => updateState({ uvCache }),
+  emitTerminalData,
+);
+
 function isBackendActive(): boolean {
   const status = backendHost.getStatus();
   return status === "running" || status === "starting";
@@ -148,6 +162,7 @@ async function applyAppUpdateAndRestart(): Promise<void> {
   try {
     await appUpdater.installLatest();
     refreshInstalledVersions();
+    void uvCacheManager.refreshSize();
     void tensorRtManager.probeEnvironment(true);
     updateState({ availableAppUpdate: null, status: "stopped", progress: null });
     await startBackend(true);
@@ -253,6 +268,7 @@ function registerIpcHandlers(): void {
     updateState({ errorMessage: null });
     try {
       await tensorRtManager.installRuntime();
+      void uvCacheManager.refreshSize();
       if (state.progress?.target === "tensorrt" && state.progress.stage === "ready") {
         updateState({ progress: null });
       }
@@ -267,6 +283,49 @@ function registerIpcHandlers(): void {
         const message = err instanceof Error ? err.message : String(err);
         updateState({ status: "error", errorMessage: message });
       }
+    }
+  });
+
+  ipcMain.handle(IPC.UPDATE_SETTINGS, (_event, patch: Partial<LauncherSettingsState>) => {
+    const updated = updateLauncherSettings(paths, (current) => ({
+      ...current,
+      useGlobalUvCache:
+        typeof patch?.useGlobalUvCache === "boolean"
+          ? patch.useGlobalUvCache
+          : current.useGlobalUvCache,
+    }));
+    updateState({
+      settings: {
+        useGlobalUvCache: updated.useGlobalUvCache,
+      },
+    });
+  });
+
+  ipcMain.handle(IPC.REFRESH_UV_CACHE_INFO, async () => {
+    await uvCacheManager.refreshSize();
+  });
+
+  ipcMain.handle(IPC.PRUNE_UV_CACHE, async () => {
+    if (state.status === "updating" || tensorRtManager.getEnvState().installingRuntime) {
+      throw new Error("Cannot prune uv cache while an installation or update is in progress.");
+    }
+    try {
+      await uvCacheManager.pruneCache();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      updateState({ errorMessage: message });
+    }
+  });
+
+  ipcMain.handle(IPC.CLEAR_UV_CACHE, async () => {
+    if (state.status === "updating" || tensorRtManager.getEnvState().installingRuntime) {
+      throw new Error("Cannot clear uv cache while an installation or update is in progress.");
+    }
+    try {
+      await uvCacheManager.clearCache();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      updateState({ errorMessage: message });
     }
   });
 
@@ -311,6 +370,12 @@ async function bootstrapOnStartup(): Promise<void> {
   ensureLauncherDirectories(paths);
   ensureDefaultAppEnv(paths);
   refreshInstalledVersions();
+  updateState({
+    settings: {
+      useGlobalUvCache: readLauncherSettings(paths).useGlobalUvCache,
+    },
+  });
+  void uvCacheManager.refreshSize();
 
   await checkAllUpdates();
 

@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
-import { IPC, type LauncherBridgeApi, type LauncherState } from "@shared/ipc";
+import {
+  IPC,
+  type LauncherBridgeApi,
+  type LauncherSettingsState,
+  type LauncherState,
+} from "@shared/ipc";
 
 const launcherApi: LauncherBridgeApi = {
   getState: () => ipcRenderer.invoke(IPC.GET_STATE),
@@ -15,6 +20,11 @@ const launcherApi: LauncherBridgeApi = {
   downloadLauncherUpdate: () => ipcRenderer.invoke(IPC.DOWNLOAD_LAUNCHER_UPDATE),
   installLauncherUpdate: () => ipcRenderer.invoke(IPC.INSTALL_LAUNCHER_UPDATE),
   installTensorRt: () => ipcRenderer.invoke(IPC.INSTALL_TENSORRT),
+  updateSettings: (patch: Partial<LauncherSettingsState>) =>
+    ipcRenderer.invoke(IPC.UPDATE_SETTINGS, patch),
+  refreshUvCacheInfo: () => ipcRenderer.invoke(IPC.REFRESH_UV_CACHE_INFO),
+  pruneUvCache: () => ipcRenderer.invoke(IPC.PRUNE_UV_CACHE),
+  clearUvCache: () => ipcRenderer.invoke(IPC.CLEAR_UV_CACHE),
   resizeTerminal: (cols: number, rows: number) => ipcRenderer.send(IPC.TERMINAL_RESIZE, cols, rows),
   sendTerminalInput: (data: string) => ipcRenderer.send(IPC.TERMINAL_INPUT, data),
   onStateChange: (callback: (state: LauncherState) => void) => {

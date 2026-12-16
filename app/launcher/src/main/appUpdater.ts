@@ -7,6 +7,7 @@ import { fetchLatestReleaseByPrefix, type GitHubRelease, type TaggedRelease } fr
 import { readLauncherSettings } from "./launcherSettings";
 import { resolveUvExecutable, type LauncherPaths } from "./paths";
 import { compareSemVer, isNewerVersion } from "./semver";
+import { buildUvEnv } from "./uvCache";
 
 export interface AppManifestAsset {
   file: string;
@@ -175,12 +176,11 @@ export class AppUpdater {
       fs.mkdirSync(releaseDir, { recursive: true });
 
       const uvExe = resolveUvExecutable();
-      const uvEnv: NodeJS.ProcessEnv = {
-        ...process.env,
-        UV_CACHE_DIR: this.paths.uvCacheDir,
-        UV_PYTHON_INSTALL_DIR: this.paths.uvPythonDir,
-        FORCE_COLOR: "1",
-      };
+      const settings = readLauncherSettings(this.paths);
+      const uvEnv = buildUvEnv(this.paths, {
+        devBackendMode: false,
+        useGlobalUvCache: settings.useGlobalUvCache,
+      });
 
       this.onProgress({
         target: "app",
