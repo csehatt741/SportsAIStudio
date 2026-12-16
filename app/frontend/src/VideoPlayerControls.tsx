@@ -16,6 +16,7 @@ interface VideoPlayerControlsParams {
   onToggleModels: () => void;
   modelsReady: boolean;
   isModelsChecking: boolean;
+  isModelsExporting: boolean;
 }
 
 export const VideoPlayerControls = ({
@@ -32,6 +33,7 @@ export const VideoPlayerControls = ({
   onToggleModels,
   modelsReady,
   isModelsChecking,
+  isModelsExporting,
 }: VideoPlayerControlsParams) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -169,8 +171,16 @@ export const VideoPlayerControls = ({
         size="sm"
         colorPalette={isSetupOpen ? "blue" : undefined}
         aria-pressed={isSetupOpen}
-        disabled={isModelsChecking || !modelsReady}
-        title={isModelsChecking ? "Checking models..." : !modelsReady ? "Ensure models before selecting a video" : undefined}
+        disabled={isModelsChecking || !modelsReady || isModelsExporting}
+        title={
+          isModelsChecking
+            ? "Checking models..."
+            : !modelsReady
+              ? "Ensure models before selecting a video"
+              : isModelsExporting
+                ? "Wait for model export to finish before selecting a video"
+                : undefined
+        }
       >
         Video
       </Button>

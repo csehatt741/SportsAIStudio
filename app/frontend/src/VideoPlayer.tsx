@@ -78,6 +78,7 @@ interface VideoPlayerParams {
   onModelsOpenChange: (isOpen: boolean) => void;
   modelsReady: boolean;
   isModelsChecking: boolean;
+  isModelsExporting: boolean;
   setup: ReactNode;
   modelsPopup: ReactNode;
 }
@@ -169,6 +170,7 @@ export const VideoPlayer = ({
   onModelsOpenChange,
   modelsReady,
   isModelsChecking,
+  isModelsExporting,
   setup,
   modelsPopup,
 }: VideoPlayerParams) => {
@@ -913,6 +915,7 @@ export const VideoPlayer = ({
         onToggleModels={toggleModels}
         modelsReady={modelsReady}
         isModelsChecking={isModelsChecking}
+        isModelsExporting={isModelsExporting}
       />
     </Flex>
   );

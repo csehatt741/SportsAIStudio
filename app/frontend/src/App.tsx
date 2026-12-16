@@ -34,7 +34,7 @@ function App() {
   // Close the setup popup when playback starts, reopen it when playback stops
   if (video !== previousVideo) {
     setPreviousVideo(video)
-    setIsSetupOpen(!video && modelsReady)
+    setIsSetupOpen(!video && modelsReady && !isModelsExporting)
   }
 
   const handleVideoStarted = useCallback((video: Video | null) => {
@@ -44,14 +44,14 @@ function App() {
   const isModelsChecking = modelsState === null || modelsState.checking;
 
   const handleSetupOpenChange = useCallback((isOpen: boolean) => {
-    if (isOpen && (isModelsChecking || !modelsReady)) {
+    if (isOpen && (isModelsChecking || !modelsReady || isModelsExporting)) {
       return;
     }
     setIsSetupOpen(isOpen);
     if (isOpen) {
       setIsModelsOpen(false);
     }
-  }, [isModelsChecking, modelsReady]);
+  }, [isModelsChecking, modelsReady, isModelsExporting]);
 
   const handleModelsOpenChange = useCallback((isOpen: boolean) => {
     if (isOpen && isModelsChecking) {
@@ -85,6 +85,7 @@ function App() {
         onModelsOpenChange={handleModelsOpenChange}
         modelsReady={modelsReady}
         isModelsChecking={isModelsChecking}
+        isModelsExporting={isModelsExporting}
         setup={
           <Controls
             onVideoStarted={handleVideoStarted}
