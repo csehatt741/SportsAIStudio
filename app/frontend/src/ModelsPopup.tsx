@@ -377,11 +377,6 @@ export const ModelsPopup = ({
                   {trt.gpuName ?? "NVIDIA GPU"} • Runtime not installed
                 </Badge>
               )}
-              {trt.cudaAvailable && !trt.tensorrtInstalled && (
-                <Text fontSize="xs" color="fg.muted">
-                  Install via Desktop Launcher or uv sync --extra tensorrt
-                </Text>
-              )}
               {trt.cudaAvailable && trt.tensorrtInstalled && isAnalysing && (
                 <Text fontSize="xs" color="fg.muted">
                   Stop video analysis to export or switch runtime
