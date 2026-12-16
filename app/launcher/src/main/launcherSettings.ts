@@ -4,10 +4,12 @@ import type { LauncherPaths } from "./paths";
 
 export interface LauncherSettings {
   tensorRtRuntimeEnabled: boolean;
+  useGlobalUvCache: boolean;
 }
 
 const DEFAULT_SETTINGS: LauncherSettings = {
   tensorRtRuntimeEnabled: false,
+  useGlobalUvCache: false,
 };
 
 export function readLauncherSettings(paths: LauncherPaths): LauncherSettings {
@@ -19,6 +21,7 @@ export function readLauncherSettings(paths: LauncherPaths): LauncherSettings {
     const parsed = JSON.parse(fs.readFileSync(paths.launcherSettingsFile, "utf-8")) as Partial<LauncherSettings>;
     return {
       tensorRtRuntimeEnabled: Boolean(parsed.tensorRtRuntimeEnabled),
+      useGlobalUvCache: Boolean(parsed.useGlobalUvCache),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

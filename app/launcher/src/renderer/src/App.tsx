@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge, Box, Button, Flex, HStack, Progress, Text } from "@chakra-ui/react";
 import type { BackendStatus, LauncherState } from "@shared/ipc";
+import { SettingsDialog } from "./SettingsDialog";
 import { TerminalView, type TerminalViewHandle } from "./TerminalView";
 
 const STATUS_META: Record<BackendStatus, { label: string; dotColor: string }> = {
@@ -15,7 +16,13 @@ export function App() {
   const [state, setState] = useState<LauncherState | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const terminalRef = useRef<TerminalViewHandle | null>(null);
+
+  const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
+  const handleRefreshCacheSize = useCallback(() => {
+    void window.launcher.refreshUvCacheInfo();
+  }, []);
 
   useEffect(() => {
     const unsubscribe = window.launcher.onStateChange((nextState) => {
@@ -40,7 +47,8 @@ export function App() {
   const isStarting = status === "starting";
   const isUpdating = status === "updating";
   const isTensorRtInstalling = state?.tensorrt.installingRuntime ?? false;
-  const isActionDisabled = busyAction !== null || isUpdating || isTensorRtInstalling;
+  const isUvCacheBusy = state?.uvCache.busy ?? false;
+  const isActionDisabled = busyAction !== null || isUpdating || isTensorRtInstalling || isUvCacheBusy;
 
   const statusMeta = STATUS_META[status];
 
@@ -161,6 +169,10 @@ export function App() {
 
           <Button size="xs" variant="ghost" color="gray.400" onClick={() => void window.launcher.openDataDir()}>
             Data
+          </Button>
+
+          <Button size="xs" variant="ghost" color="gray.400" onClick={() => setSettingsOpen(true)}>
+            Settings
           </Button>
         </HStack>
       </Flex>
@@ -371,6 +383,21 @@ export function App() {
           <TerminalView ref={terminalRef} />
         </Box>
       </Flex>
+
+      {state && (
+        <SettingsDialog
+          open={settingsOpen}
+          onClose={handleCloseSettings}
+          state={state}
+          disableCacheActions={isUpdating || isTensorRtInstalling}
+          onToggleGlobalUvCache={(enabled) => {
+            void window.launcher.updateSettings({ useGlobalUvCache: enabled });
+          }}
+          onRefreshCacheSize={handleRefreshCacheSize}
+          onPruneCache={() => void runAction("prune-uv-cache", () => window.launcher.pruneUvCache())}
+          onClearCache={() => void runAction("clear-uv-cache", () => window.launcher.clearUvCache())}
+        />
+      )}
     </Flex>
   );
 }

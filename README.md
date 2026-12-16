@@ -42,7 +42,7 @@
 ### Desktop Launcher & Auto-Updates
 - **One-Click Hosting:** Installs and runs the FastAPI backend (which serves the built web UI), opens the app in your default browser, and streams the live backend terminal dashboard inside the launcher window.
 - **Optional TensorRT Runtime Setup:** Detects NVIDIA CUDA GPUs and lets you install the optional TensorRT Python runtime via `uv` directly from the launcher (preserving it across app updates); model downloading, TensorRT engine export, and runtime switching are handled in the web app's **Models** popup.
-- **Independent Updates & Rollback:** Checks GitHub Releases separately for launcher updates (`launcher-v*`) and app updates (`app-v*`), reusing a persistent `uv` wheel cache so heavy ML dependencies are not re-downloaded on every update, with 1-click rollback to the previous app version.
+- **Independent Updates & Rollback:** Checks GitHub Releases separately for launcher updates (`launcher-v*`) and app updates (`app-v*`), reusing a persistent app-local `uv` wheel cache so heavy ML dependencies are not re-downloaded on every update, with 1-click rollback to the previous app version. Open **Settings** in the launcher to inspect the app-local `uv` cache size, prune or clear cached wheels, or opt in to reusing your global `uv` cache.
 
 ---
 
@@ -95,7 +95,7 @@ SportsAIStudio/
 2. Launch **SportsAI Studio**. On first run, the launcher installs the latest `app-v*` release using its bundled `uv` runtime, starts FastAPI, and opens the web app in your default browser.
 3. Open **Models** in the web app to download and verify the required ONNX models. Optional: click **Install TensorRT** in the launcher (on NVIDIA GPUs) to install the TensorRT runtime, then export models to TensorRT engines and toggle each model between ONNX and TensorRT from the web app's **Models** popup. Click **Config** in the launcher to customize settings (such as `VIDEO_PATH`, `COOKIE_FILE`, `AGENT_OLLAMA_HOST`, `INFERENCE_*_BATCH_SIZE`, or custom `INFERENCE_*_MODEL` overrides), then click **Restart**.
 
-Runtime files are stored under `%LOCALAPPDATA%\SportsAIStudio\` (`app/`, `data/models/`, `data/detections/`, `config/app.env`, `config/launcher-settings.json`, `logs/error.log`, and `uv-cache/`). By default, `VIDEO_PATH` points to your Windows `Videos` folder.
+Runtime files are stored under `%LOCALAPPDATA%\SportsAIStudio\` (`app/`, `data/models/`, `data/detections/`, `config/app.env`, `config/launcher-settings.json`, `logs/error.log`, `uv-cache/`, and `uv-python/`). By default, `VIDEO_PATH` points to your Windows `Videos` folder. When uninstalling on Windows, the uninstaller prompts whether to remove `%LOCALAPPDATA%\SportsAIStudio\` (defaulting to **No** so your data is preserved; silent uninstalls can pass `--delete-app-data`).
 
 ---
 

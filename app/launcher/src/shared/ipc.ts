@@ -35,6 +35,17 @@ export interface TensorRtEnvironmentState {
   errorMessage: string | null;
 }
 
+export interface LauncherSettingsState {
+  useGlobalUvCache: boolean;
+}
+
+export interface UvCacheInfo {
+  path: string;
+  sizeBytes: number | null;
+  calculating: boolean;
+  busy: boolean;
+}
+
 export interface LauncherState {
   status: BackendStatus;
   errorMessage: string | null;
@@ -47,6 +58,8 @@ export interface LauncherState {
   availableLauncherUpdate: LauncherUpdateInfo | null;
   progress: UpdateProgress | null;
   tensorrt: TensorRtEnvironmentState;
+  settings: LauncherSettingsState;
+  uvCache: UvCacheInfo;
 }
 
 export const IPC = {
@@ -63,6 +76,10 @@ export const IPC = {
   DOWNLOAD_LAUNCHER_UPDATE: "launcher:download-launcher-update",
   INSTALL_LAUNCHER_UPDATE: "launcher:install-launcher-update",
   INSTALL_TENSORRT: "launcher:install-tensorrt",
+  UPDATE_SETTINGS: "launcher:update-settings",
+  REFRESH_UV_CACHE_INFO: "launcher:refresh-uv-cache-info",
+  PRUNE_UV_CACHE: "launcher:prune-uv-cache",
+  CLEAR_UV_CACHE: "launcher:clear-uv-cache",
   TERMINAL_RESIZE: "launcher:terminal-resize",
   TERMINAL_INPUT: "launcher:terminal-input",
   EVENT_STATE: "launcher:event-state",
@@ -83,6 +100,10 @@ export interface LauncherBridgeApi {
   downloadLauncherUpdate: () => Promise<void>;
   installLauncherUpdate: () => Promise<void>;
   installTensorRt: () => Promise<void>;
+  updateSettings: (patch: Partial<LauncherSettingsState>) => Promise<void>;
+  refreshUvCacheInfo: () => Promise<void>;
+  pruneUvCache: () => Promise<void>;
+  clearUvCache: () => Promise<void>;
   resizeTerminal: (cols: number, rows: number) => void;
   sendTerminalInput: (data: string) => void;
   onStateChange: (callback: (state: LauncherState) => void) => () => void;

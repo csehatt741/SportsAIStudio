@@ -8,8 +8,9 @@ import {
   isAppVersionInstalled,
   readCurrentAppPointer,
 } from "./appUpdater";
-import { updateLauncherSettings } from "./launcherSettings";
+import { readLauncherSettings, updateLauncherSettings } from "./launcherSettings";
 import { getDevWorkspaceRoot, resolveUvExecutable, type LauncherPaths } from "./paths";
+import { buildUvEnv } from "./uvCache";
 
 const PROBE_SCRIPT = [
   "import json",
@@ -210,12 +211,11 @@ export class TensorRtManager {
     }
 
     const uvExe = resolveUvExecutable();
-    const uvEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      UV_CACHE_DIR: this.paths.uvCacheDir,
-      UV_PYTHON_INSTALL_DIR: this.paths.uvPythonDir,
-      FORCE_COLOR: "1",
-    };
+    const settings = readLauncherSettings(this.paths);
+    const uvEnv = buildUvEnv(this.paths, {
+      devBackendMode: this.devBackendMode,
+      useGlobalUvCache: settings.useGlobalUvCache,
+    });
 
     let args: string[];
     let cwd: string | undefined;

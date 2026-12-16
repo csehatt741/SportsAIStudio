@@ -27,6 +27,7 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: SportsAI Studio
+  include: resources/installer.nsh
 publish:
   provider: generic
   url: https://github.com/csehatt741/SportsAIStudio/releases/latest/download/
